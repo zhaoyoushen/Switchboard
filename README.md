@@ -1,0 +1,145 @@
+# Switchboard 总机
+
+**中文** | [English](#english)
+
+在一个窗口里集中管理多个命令行 AI agent 会话（Claude Code、Codex 或任意 CLI）。不用再手动开一堆终端、拖到屏幕上分块，也不用挨个切过去看哪个跑完了。
+
+每个会话一张卡片，内嵌真正的终端（ConPTY + xterm.js），颜色、快捷键、斜杠命令、权限确认菜单都和原生终端一样，可以直接在卡片里输入下一条指令。
+
+## 状态圆点
+
+| 圆点 | 含义 |
+|---|---|
+| 🔴 | 运行中 |
+| 🟡 | 等你回答问题或授权（卡片边框会发光） |
+| 🟢 | 已完成，等待下一条指令 |
+| ⚫ | 进程已退出（可一键重启 / 恢复） |
+
+- **Claude Code**：状态来自 Claude Code 的 hooks（通过 `--settings` 传入每个会话自己的配置文件），准确、无延迟。**不会修改你的全局 `~/.claude/settings.json`。**
+- **Codex**：通过 Codex 的 OSC 9 终端通知加输出活动判断。
+- **其他 CLI**：根据输出是否静默，以及可自定义的"等待输入"正则来判断。
+
+## 功能
+
+- **多会话**：同一个项目开多个 ticket 并行跑，每个会话可选不同的工作目录和 agent。
+- **布局**：
+  - 列表：单列，鼠标滚轮上下翻。
+  - 网格：自定义 列 × 行（1–10），内置预设 2×2、3×3、4×4、8×8、竖屏 1×3 / 2×4、超宽屏 4×2 / 6×3。
+  - 自适应：按会话数量自动排列。
+- **可选 git worktree**：新建会话时可以自动创建 worktree，几个 ticket 互不干扰。
+- **重启后恢复**：关闭时保存会话列表，下次启动用 `--resume` 接着之前的对话。
+- **提醒**：窗口不在前台时，会话变成 🟡 / 🟢 会弹 Windows 通知；托盘图标颜色跟随最需要处理的状态。
+- **Agent 管理**：内置 Claude、Codex 预设，也可以添加任意命令（例如 `aider`、`gemini`、PowerShell 脚本）。
+- **其他**：字号调节、按状态筛选、🟡 置顶、中文 / English 界面。
+
+## 快捷键
+
+| 按键 | 作用 |
+|---|---|
+| `Alt+N` | 新建会话 |
+| `Alt+1` … `Alt+9` | 聚焦第 N 个会话 |
+| `Alt+Y` | 跳到下一个 🟡 等待中的会话 |
+| `Alt+M` | 最大化 / 还原当前会话 |
+| `Alt+L` | 切换布局 |
+| `Shift+滚轮` 或在标题栏上滚动 | 滚动整个看板（在终端里滚动则是翻终端的历史） |
+| `Ctrl+C` / `Ctrl+V` | 有选中文字时复制 / 粘贴 |
+| `Shift+Enter` | 换行（不发送） |
+
+## 安装与运行
+
+需要：Windows 10/11、Node.js 20+，以及你要用的 agent CLI（例如 `npm i -g @anthropic-ai/claude-code`）。
+
+```bash
+npm install
+npm run dev          # 构建并启动
+npm run typecheck    # 类型检查
+npm run dist         # 打包成 release/Switchboard-<版本>-portable.exe
+```
+
+数据保存在 `%APPDATA%\Switchboard\`。
+
+## 技术栈
+
+Electron · TypeScript · esbuild · node-pty（ConPTY）· @xterm/xterm
+
+设计思路、需求和实现细节见 [开发计划.md](开发计划.md)。
+
+## 现状
+
+- 只支持 Windows。
+- Codex 适配器已经写好，但还没有在真实的 Codex 上测试过，欢迎反馈。
+
+---
+
+<a id="english"></a>
+
+# Switchboard
+
+[中文](#switchboard-总机) | **English**
+
+One window to run and watch many CLI AI-agent sessions side by side: Claude Code, Codex, or any command-line tool. No more dragging a pile of terminal windows around and checking each one to see which has finished.
+
+Each session is a card with a real embedded terminal (ConPTY + xterm.js). Colors, shortcuts, slash commands and permission prompts behave exactly like a native terminal, and you type your next instruction right in the card.
+
+## Status dots
+
+| Dot | Meaning |
+|---|---|
+| 🔴 | Running |
+| 🟡 | Needs your answer or permission (card border glows) |
+| 🟢 | Done, waiting for the next instruction |
+| ⚫ | Process exited (restart / resume in one click) |
+
+- **Claude Code**: status comes from Claude Code hooks, using a per-session settings file passed with `--settings`. It is exact and has no lag. **Your global `~/.claude/settings.json` is never modified.**
+- **Codex**: OSC 9 terminal notifications plus output-activity detection.
+- **Any other CLI**: output-silence detection plus a configurable "waiting for input" regex.
+
+## Features
+
+- **Many sessions**: run several tickets of the same project in parallel; each session can use its own directory and agent.
+- **Layouts**:
+  - List: a single column you scroll with the mouse wheel.
+  - Grid: custom columns × rows (1–10). Presets: 2×2, 3×3, 4×4, 8×8, portrait 1×3 / 2×4, ultrawide 4×2 / 6×3.
+  - Auto: arranges itself to fit the number of sessions.
+- **Optional git worktree** per session, so parallel tickets don't step on each other.
+- **Resume after restart**: the session list is saved on quit, and conversations continue with `--resume` on the next launch.
+- **Alerts**: a Windows notification fires when a session turns 🟡 or 🟢 while the window is in the background. The tray icon shows the most urgent status.
+- **Agent manager**: Claude and Codex presets, plus any custom command (`aider`, `gemini`, a PowerShell script…).
+- **Also**: font size, filter by status, pin 🟡 sessions to the top, Chinese / English UI.
+
+## Shortcuts
+
+| Key | Action |
+|---|---|
+| `Alt+N` | New session |
+| `Alt+1` … `Alt+9` | Focus session N |
+| `Alt+Y` | Jump to the next 🟡 session |
+| `Alt+M` | Maximize / restore |
+| `Alt+L` | Switch layout |
+| `Shift+wheel`, or the wheel over a card header | Scroll the board (the wheel inside a terminal scrolls its history) |
+| `Ctrl+C` / `Ctrl+V` | Copy when text is selected / paste |
+| `Shift+Enter` | New line without sending |
+
+## Build & run
+
+Requires Windows 10/11, Node.js 20+, and the agent CLIs you want to use (e.g. `npm i -g @anthropic-ai/claude-code`).
+
+```bash
+npm install
+npm run dev          # build and launch
+npm run typecheck
+npm run dist         # portable exe in release/
+```
+
+Data lives in `%APPDATA%\Switchboard\`.
+
+## Tech
+
+Electron · TypeScript · esbuild · node-pty (ConPTY) · @xterm/xterm
+
+Design notes and requirements (Chinese): [开发计划.md](开发计划.md).
+
+## Status
+
+- Windows only.
+- The Codex adapter is written but not yet tested against a real Codex install. Feedback is welcome.
