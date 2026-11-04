@@ -1,0 +1,31 @@
+{
+  "name": "switchboard",
+  "productName": "Switchboard",
+  "version": "0.1.0",
+  "description": "总机：在一个窗口里集中管理多个命令行 AI agent（Claude Code、Codex 等）会话",
+  "main": "dist/main.js",
+  "private": true,
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsc --noEmit",
+    "dev": "node scripts/build.mjs && electron .",
+    "start": "electron .",
+    "dist": "node scripts/build.mjs && electron-builder --win portable"
+  },
+  "author": "yzhao",
+  "license": "UNLICENSED",
+  "type": "commonjs",
+  "devDependencies": {
+    "@types/node": "^26.6.6",
+    "electron": "^45.2.2",
+    "electron-builder": "^26.18.0",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.0.2"
+  },
+  "dependencies": {
+    "@xterm/addon-fit": "^0.11.0",
+    "@xterm/addon-web-links": "^0.12.0",
+    "@xterm/xterm": "^6.0.0",
+    "node-pty": "^1.1.0"
+  }
+}

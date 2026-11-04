@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:" />
+    <title>Switchboard</title>
+    <link rel="stylesheet" href="xterm.css" />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <!-- 所有界面文字都来自 src/shared/i18n.ts，这里只写 key -->
+    <header id="topbar">
+      <div class="brand"><span class="logo"></span>Switchboard <span class="brand-zh" data-i18n="brand.sub"></span></div>
+      <button id="btn-new" class="primary" data-i18n="btn.new" data-i18n-title="btn.new.title"></button>
+
+      <div class="seg" id="layout-seg" data-i18n-title="layout.title">
+        <button data-layout="list" data-i18n="layout.list"></button>
+        <button data-layout="grid" data-i18n="layout.grid"></button>
+        <button data-layout="gridAuto" data-i18n="layout.auto"></button>
+      </div>
+
+      <span class="ctl" id="grid-ctl" data-i18n-title="grid.title">
+        <input type="number" id="grid-cols" class="num" min="1" max="10" data-i18n-title="grid.cols" />
+        ×
+        <input type="number" id="grid-rows" class="num" min="1" max="10" data-i18n-title="grid.rows" />
+        <select id="grid-preset"></select>
+      </span>
+
+      <label class="ctl" id="height-ctl" data-i18n-title="height.title">
+        <span data-i18n="height.label"></span> <input type="range" id="card-height" min="260" max="1000" step="20" />
+      </label>
+
+      <label class="ctl" data-i18n-title="font.title">
+        <span data-i18n="font.label"></span> <input type="number" id="font-size" class="num" min="8" max="24" />
+      </label>
+
+      <label class="ctl">
+        <span data-i18n="filter.label"></span>
+        <select id="filter">
+          <option value="all" data-i18n="filter.all"></option>
+          <option value="waiting" data-i18n="filter.waiting"></option>
+          <option value="running" data-i18n="filter.running"></option>
+          <option value="done" data-i18n="filter.done"></option>
+          <option value="exited" data-i18n="filter.exited"></option>
+        </select>
+      </label>
+
+      <label class="ctl chk" data-i18n-title="pin.title"><input type="checkbox" id="pin-waiting" /> <span data-i18n="pin.label"></span></label>
+      <label class="ctl chk" data-i18n-title="notify.title"><input type="checkbox" id="notify" /> <span data-i18n="notify.label"></span></label>
+
+      <div class="spacer"></div>
+      <div id="counts">
+        <span class="count waiting" data-filter="waiting" data-i18n-title="count.waiting"><i class="dot waiting"></i><b>0</b></span>
+        <span class="count running" data-filter="running" data-i18n-title="count.running"><i class="dot running"></i><b>0</b></span>
+        <span class="count done" data-filter="done" data-i18n-title="count.done"><i class="dot done"></i><b>0</b></span>
+      </div>
+      <button id="btn-agents" data-i18n-title="btn.agents.title">⚙ Agents</button>
+      <select id="lang" data-i18n-title="lang.title"></select>
+      <button id="btn-help" class="icon" data-i18n-title="btn.help.title">?</button>
+    </header>
+
+    <main id="board" class="layout-list"></main>
+
+    <div id="empty" hidden>
+      <div class="empty-inner">
+        <div class="big" data-i18n="empty.title"></div>
+        <p data-i18n="empty.body"></p>
+      </div>
+    </div>
+
+    <dialog id="new-dialog">
+      <form method="dialog" id="new-form">
+        <h3 data-i18n="new.title"></h3>
+        <label><span data-i18n="new.agent"></span>
+          <div class="row">
+            <select id="f-agent"></select>
+            <button type="button" id="f-agents" data-i18n-title="new.manage">⚙</button>
+          </div>
+          <small id="f-agent-hint"></small>
+        </label>
+        <label><span data-i18n="new.name"></span>
+          <input id="f-name" data-i18n-ph="new.name.ph" autocomplete="off" />
+        </label>
+        <label><span data-i18n="new.cwd"></span>
+          <div class="row">
+            <input id="f-cwd" placeholder="C:\path\to\repo" autocomplete="off" />
+            <button type="button" id="f-browse" data-i18n="new.browse"></button>
+          </div>
+        </label>
+        <label class="chk"><input type="checkbox" id="f-worktree" /> <span data-i18n="new.worktree"></span></label>
+        <label><span data-i18n="new.args"></span>
+          <input id="f-args" autocomplete="off" />
+        </label>
+        <div class="error" id="f-error"></div>
+        <div class="actions">
+          <button type="button" id="f-cancel" data-i18n="new.cancel"></button>
+          <button type="submit" class="primary" id="f-ok" data-i18n="new.start"></button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="agents-dialog">
+      <h3>Agents</h3>
+      <div class="agents-layout">
+        <div class="agents-side">
+          <ul id="a-list"></ul>
+          <button type="button" id="a-new" data-i18n="agents.new"></button>
+        </div>
+        <form id="a-form" class="agents-form">
+          <div id="a-status" class="a-status"></div>
+          <div class="row2">
+            <label><span data-i18n="agents.name"></span> <input id="a-name" autocomplete="off" /></label>
+            <label class="narrow"><span data-i18n="agents.badge"></span> <input id="a-badge" maxlength="3" autocomplete="off" /></label>
+          </div>
+          <label><span data-i18n="agents.command"></span>
+            <input id="a-command" autocomplete="off" />
+          </label>
+          <label><span data-i18n="agents.args"></span> <input id="a-args" autocomplete="off" /></label>
+          <label><span data-i18n="agents.adapter"></span>
+            <select id="a-adapter" disabled>
+              <option value="claude-hooks" data-i18n="adapter.claude-hooks"></option>
+              <option value="codex" data-i18n="adapter.codex"></option>
+              <option value="generic" data-i18n="adapter.generic"></option>
+            </select>
+          </label>
+          <div id="a-activity">
+            <label><span data-i18n="agents.regex"></span> <input id="a-regex" autocomplete="off" /></label>
+            <label><span data-i18n="agents.quiet"></span> <input id="a-quiet" type="number" min="500" step="500" /></label>
+          </div>
+          <div class="error" id="a-error"></div>
+          <div class="actions">
+            <button type="button" id="a-delete" data-i18n="agents.delete"></button>
+            <button type="button" id="a-reset" data-i18n="agents.reset"></button>
+            <span class="spacer"></span>
+            <button type="button" id="a-close" data-i18n="agents.close"></button>
+            <button type="submit" class="primary" data-i18n="agents.save"></button>
+          </div>
+        </form>
+      </div>
+    </dialog>
+
+    <dialog id="help-dialog">
+      <h3 data-i18n="help.title"></h3>
+      <table>
+        <tr><td><kbd>Alt</kbd>+<kbd>N</kbd></td><td data-i18n="help.new"></td></tr>
+        <tr><td><kbd>Alt</kbd>+<kbd>1</kbd>…<kbd>9</kbd></td><td data-i18n="help.focus"></td></tr>
+        <tr><td><kbd>Alt</kbd>+<kbd>Y</kbd></td><td data-i18n="help.nextWaiting"></td></tr>
+        <tr><td><kbd>Alt</kbd>+<kbd>M</kbd></td><td data-i18n="help.max"></td></tr>
+        <tr><td><kbd>Alt</kbd>+<kbd>L</kbd></td><td data-i18n="help.layout"></td></tr>
+        <tr><td data-i18n="help.wheelKey"></td><td data-i18n="help.wheel"></td></tr>
+        <tr><td data-i18n="help.dotKey"></td><td data-i18n="help.dot"></td></tr>
+        <tr><td><kbd>F12</kbd></td><td data-i18n="help.devtools"></td></tr>
+      </table>
+      <p class="muted" data-i18n="help.legend"></p>
+      <form method="dialog"><div class="actions"><button class="primary" data-i18n="help.ok"></button></div></form>
+    </dialog>
+
+    <script src="app.js"></script>
+  </body>
+</html>

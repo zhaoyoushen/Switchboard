@@ -1,0 +1,17 @@
+appId: com.yzhao.switchboard
+npmRebuild: false
+productName: Switchboard
+directories:
+  output: release
+files:
+  - dist/**
+  - "!dist/**/*.map"
+  - package.json
+asarUnpack:
+  - node_modules/node-pty/**
+win:
+  target:
+    - target: portable
+      arch: [x64]
+portable:
+  artifactName: Switchboard-${version}-portable.exe
