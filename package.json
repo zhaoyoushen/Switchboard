@@ -13,7 +13,7 @@
     "dist": "node scripts/build.mjs && electron-builder --win portable"
   },
   "author": "yzhao",
-  "license": "UNLICENSED",
+  "license": "PolyForm-Noncommercial-1.0.0",
   "type": "commonjs",
   "devDependencies": {
     "@types/node": "^26.6.6",

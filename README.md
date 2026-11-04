@@ -69,6 +69,14 @@ Electron · TypeScript · esbuild · node-pty（ConPTY）· @xterm/xterm
 - 只支持 Windows。
 - Codex 适配器已经写好，但还没有在真实的 Codex 上测试过，欢迎反馈。
 
+## 许可证
+
+[PolyForm Noncommercial 1.0.0](LICENSE.md)：
+
+- ✅ **个人使用、学习、研究、兴趣爱好**：可以免费使用、修改，也可以分享给别人（需保留许可证和版权声明）。
+- ✅ 学校、公益组织、政府机构等非营利用途也可以。
+- ❌ **商业用途**：包括直接销售、收费服务，或者基于本项目修改后商用，都**不允许**。如需商业授权，请通过 GitHub 联系作者。
+
 ---
 
 <a id="english"></a>
@@ -143,3 +151,11 @@ Design notes and requirements (Chinese): [开发计划.md](开发计划.md).
 
 - Windows only.
 - The Codex adapter is written but not yet tested against a real Codex install. Feedback is welcome.
+
+## License
+
+[PolyForm Noncommercial 1.0.0](LICENSE.md):
+
+- ✅ **Personal use, study, research, hobby projects**: free to use, modify and share (keep the license and copyright notice).
+- ✅ Non-profits, schools and public institutions are also fine.
+- ❌ **Commercial use** (selling it, offering it as a paid service, or using a modified version commercially) is **not permitted**. For a commercial license, contact the author via GitHub.
