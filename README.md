@@ -45,7 +45,11 @@
 | `Ctrl+C` / `Ctrl+V` | 有选中文字时复制 / 粘贴 |
 | `Shift+Enter` | 换行（不发送） |
 
-## 安装与运行
+## 下载
+
+到 [Releases](https://github.com/zhaoyoushen/Switchboard/releases/latest) 下载 `Switchboard-<版本>-portable.exe`，免安装，双击运行。exe 没有签名，第一次运行时 Windows 可能弹出提示，点「更多信息 → 仍要运行」即可。
+
+## 从源码运行
 
 需要：Windows 10/11、Node.js 20+，以及你要用的 agent CLI（例如 `npm i -g @anthropic-ai/claude-code`）。
 
@@ -128,7 +132,11 @@ Each session is a card with a real embedded terminal (ConPTY + xterm.js). Colors
 | `Ctrl+C` / `Ctrl+V` | Copy when text is selected / paste |
 | `Shift+Enter` | New line without sending |
 
-## Build & run
+## Download
+
+Get `Switchboard-<version>-portable.exe` from [Releases](https://github.com/zhaoyoushen/Switchboard/releases/latest). There's nothing to install: just run it. The exe is unsigned, so Windows SmartScreen may warn on first launch: click "More info → Run anyway".
+
+## Build from source
 
 Requires Windows 10/11, Node.js 20+, and the agent CLIs you want to use (e.g. `npm i -g @anthropic-ai/claude-code`).
 
