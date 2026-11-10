@@ -21,6 +21,13 @@ const api: SwitchboardApi = {
   onUpdate: (cb) => ipcRenderer.on('session:update', (_e, info) => cb(info)),
   onRemoved: (cb) => ipcRenderer.on('session:removed', (_e, id) => cb(id)),
   onFocusSession: (cb) => ipcRenderer.on('session:focus', (_e, id) => cb(id)),
+  skillsScan: () => ipcRenderer.invoke('skills:scan'),
+  skillsMarket: (refresh) => ipcRenderer.invoke('skills:market', refresh),
+  skillsMarketUpdate: () => ipcRenderer.invoke('skills:marketUpdate'),
+  pluginAction: (action, id, opts) => ipcRenderer.invoke('skills:pluginAction', action, id, opts),
+  readSkill: (file) => ipcRenderer.invoke('skills:read', file),
+  copyToCodex: (file) => ipcRenderer.invoke('skills:copyToCodex', file),
+  showInFolder: (p) => ipcRenderer.send('skills:showInFolder', p),
 };
 
 contextBridge.exposeInMainWorld('sb', api);

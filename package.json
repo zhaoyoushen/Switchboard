@@ -1,7 +1,7 @@
 {
   "name": "switchboard",
   "productName": "Switchboard",
-  "version": "0.1.0",
+  "version": "0.2.2",
   "description": "Switchboard 总机：在一个窗口里集中管理多个命令行 AI agent 会话（Claude Code、Codex 等），状态圆点一目了然",
   "main": "dist/main.js",
   "private": true,

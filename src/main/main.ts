@@ -8,6 +8,8 @@ import { SessionManager } from './sessions';
 import { Store } from './store';
 import { ensureWorktree } from './worktree';
 import { dotIcon, DotColor } from './icons';
+import { copyToCodex, marketList, marketplaceUpdate, pluginAction, readSkillFile, scanSkills } from './skills';
+import type { PluginAction, PluginActionOptions } from '../shared/types';
 import { detectLang, I18nKey, t, tr } from '../shared/i18n';
 
 /** 当前界面语言的翻译 */
@@ -261,6 +263,23 @@ function registerIpc() {
     delete overrides[id];
     store.updateSettings({ agentOverrides: overrides });
     return listAgentInfo(store.settings);
+  });
+
+  // ── Skills / 插件 ──
+  const scan = () => {
+    clearResolveCache();
+    // 项目 skill 的扫描范围：手动添加的项目 + 所有会话的工作目录 + 上次用的目录
+    const dirs = [...store.settings.skillProjects, ...sessions.list().map((s) => s.cwd), store.settings.lastCwd];
+    return scanSkills(dirs);
+  };
+  ipcMain.handle('skills:scan', () => scan());
+  ipcMain.handle('skills:market', (_e, refresh: boolean) => marketList(!!refresh, new Set(scan().plugins.map((p) => p.id))));
+  ipcMain.handle('skills:marketUpdate', () => marketplaceUpdate());
+  ipcMain.handle('skills:pluginAction', (_e, action: PluginAction, id: string, opts: PluginActionOptions) => pluginAction(action, id, opts));
+  ipcMain.handle('skills:read', (_e, file: string) => readSkillFile(file));
+  ipcMain.handle('skills:copyToCodex', (_e, file: string) => copyToCodex(file));
+  ipcMain.on('skills:showInFolder', (_e, p: string) => {
+    if (typeof p === 'string' && p && fs.existsSync(p)) shell.showItemInFolder(p);
   });
 }
 

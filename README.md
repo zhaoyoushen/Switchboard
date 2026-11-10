@@ -30,6 +30,12 @@
 - **重启后恢复**：关闭时保存会话列表，下次启动用 `--resume` 接着之前的对话。
 - **提醒**：窗口不在前台时，会话变成 🟡 / 🟢 会弹 Windows 通知；托盘图标颜色跟随最需要处理的状态。
 - **Agent 管理**：内置 Claude、Codex 预设，也可以添加任意命令（例如 `aider`、`gemini`、PowerShell 脚本）。
+- **Skills 面板**（📚 Skills）：
+  - 已安装：按来源列出本机所有 Claude Code skill——项目 `.claude/skills`、个人 `~/.claude/skills`、每个插件自带的 skills、claude.ai 同步的（只读），还有 Codex 的 `~/.codex/skills`（只展示）。显示描述、已关闭 / 仅手动调用等标记，可以查看 SKILL.md 和打开所在文件夹。
+  - 插件：显示版本、作用域、启用状态、有没有新版本，一键 启用 / 禁用 / 更新 / 卸载。
+  - 市场：搜索官方 marketplace 里的近 4000 个插件（按安装量排序、分页），选作用域（user / project / local）一键安装，可刷新市场索引。
+  - 改动都通过 `claude plugin …` 命令完成，不直接改你的 settings 文件；装完会提示哪些 Claude 会话需要重启。
+  - **→ Codex**：skill 格式是开放标准，任何一个 Claude skill 点一下就复制到 `~/.agents/skills/`，Codex 也能用（`disable-model-invocation` 会自动转成 Codex 的 `agents/openai.yaml`）。
 - **其他**：字号调节、按状态筛选、🟡 置顶、中文 / English 界面。
 
 ## 快捷键
@@ -57,7 +63,7 @@
 npm install
 npm run dev          # 构建并启动
 npm run typecheck    # 类型检查
-npm run dist         # 打包成 release/Switchboard-<版本>-portable.exe
+npm run dist         # 打包成 release/<版本>/Switchboard-<版本>-portable.exe
 ```
 
 数据保存在 `%APPDATA%\Switchboard\`。
@@ -117,6 +123,12 @@ Each session is a card with a real embedded terminal (ConPTY + xterm.js). Colors
 - **Resume after restart**: the session list is saved on quit, and conversations continue with `--resume` on the next launch.
 - **Alerts**: a Windows notification fires when a session turns 🟡 or 🟢 while the window is in the background. The tray icon shows the most urgent status.
 - **Agent manager**: Claude and Codex presets, plus any custom command (`aider`, `gemini`, a PowerShell script…).
+- **Skills panel** (📚 Skills):
+  - Installed: every Claude Code skill on the machine, grouped by source — project `.claude/skills`, personal `~/.claude/skills`, skills bundled in each plugin, skills synced from claude.ai (read-only), plus Codex's `~/.codex/skills` (view only). Shows descriptions and tags (off / manual-only), opens the SKILL.md or its folder.
+  - Plugins: version, scope, enabled state and whether an update exists; enable / disable / update / uninstall in one click.
+  - Marketplace: search the ~4000 plugins of the official marketplace (sorted by install count, paginated), pick a scope (user / project / local) and install; refresh the marketplace index.
+  - Everything goes through `claude plugin …` commands, never by editing your settings files directly; after a change it tells you which Claude sessions need a restart.
+  - **→ Codex**: the skill format is an open standard, so any Claude skill can be copied to `~/.agents/skills/` in one click for Codex to use (`disable-model-invocation` becomes Codex's `agents/openai.yaml`).
 - **Also**: font size, filter by status, pin 🟡 sessions to the top, Chinese / English UI.
 
 ## Shortcuts
@@ -144,7 +156,7 @@ Requires Windows 10/11, Node.js 20+, and the agent CLIs you want to use (e.g. `n
 npm install
 npm run dev          # build and launch
 npm run typecheck
-npm run dist         # portable exe in release/
+npm run dist         # portable exe in release/<version>/
 ```
 
 Data lives in `%APPDATA%\Switchboard\`.

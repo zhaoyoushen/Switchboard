@@ -54,6 +54,7 @@
         <span class="count running" data-filter="running" data-i18n-title="count.running"><i class="dot running"></i><b>0</b></span>
         <span class="count done" data-filter="done" data-i18n-title="count.done"><i class="dot done"></i><b>0</b></span>
       </div>
+      <button id="btn-skills" data-i18n="btn.skills" data-i18n-title="btn.skills.title"></button>
       <button id="btn-agents" data-i18n-title="btn.agents.title">⚙ Agents</button>
       <select id="lang" data-i18n-title="lang.title"></select>
       <button id="btn-help" class="icon" data-i18n-title="btn.help.title">?</button>
@@ -136,6 +137,67 @@
             <button type="submit" class="primary" data-i18n="agents.save"></button>
           </div>
         </form>
+      </div>
+    </dialog>
+
+    <dialog id="skills-dialog">
+      <div class="sk-head">
+        <h3 data-i18n="skills.title"></h3>
+        <div class="seg" id="sk-tabs">
+          <button type="button" data-tab="installed" class="active" data-i18n="skills.tab.installed"></button>
+          <button type="button" data-tab="market" data-i18n="skills.tab.market"></button>
+        </div>
+        <input id="sk-search" data-i18n-ph="skills.search.ph" autocomplete="off" />
+        <span class="spacer"></span>
+        <button type="button" id="sk-refresh" data-i18n="skills.refresh"></button>
+        <button type="button" id="sk-close" class="icon" data-i18n-title="skills.close">✕</button>
+      </div>
+
+      <div id="sk-installed" class="sk-pane">
+        <div class="sk-toolbar">
+          <span id="sk-cli" class="muted"></span>
+          <span class="spacer"></span>
+          <button type="button" id="sk-add-project" data-i18n="skills.addProject" data-i18n-title="skills.addProject.title"></button>
+        </div>
+        <div id="sk-list" class="sk-list"></div>
+      </div>
+
+      <div id="sk-market" class="sk-pane" hidden>
+        <div class="sk-toolbar">
+          <span class="ctl"><span data-i18n="skills.scope"></span>
+            <select id="sk-scope">
+              <option value="user" data-i18n="skills.scope.user"></option>
+              <option value="project" data-i18n="skills.scope.project"></option>
+              <option value="local" data-i18n="skills.scope.local"></option>
+            </select>
+          </span>
+          <span class="ctl" id="sk-project-ctl" hidden><span data-i18n="skills.market.project"></span> <select id="sk-project"></select></span>
+          <span class="spacer"></span>
+          <span id="sk-market-count" class="muted"></span>
+          <span class="sk-pager" id="sk-pager" hidden>
+            <button type="button" id="sk-prev" data-i18n-title="skills.market.prev">‹</button>
+            <span id="sk-page" class="muted"></span>
+            <button type="button" id="sk-next" data-i18n-title="skills.market.next">›</button>
+          </span>
+          <button type="button" id="sk-market-refresh" data-i18n="skills.marketRefresh" data-i18n-title="skills.marketRefresh.title"></button>
+        </div>
+        <div id="sk-market-list" class="sk-list"></div>
+      </div>
+
+      <div class="sk-foot">
+        <span id="sk-status"></span>
+        <span class="spacer"></span>
+        <span id="sk-restart" hidden><span id="sk-restart-text"></span> <button type="button" id="sk-restart-all" data-i18n="skills.restartAll"></button></span>
+      </div>
+    </dialog>
+
+    <dialog id="skill-view">
+      <h3 id="sv-title"></h3>
+      <div class="muted sv-path" id="sv-path"></div>
+      <pre id="sv-body"></pre>
+      <div class="actions">
+        <button type="button" id="sv-folder" data-i18n="skills.folder"></button>
+        <button type="button" class="primary" id="sv-close" data-i18n="skills.close"></button>
       </div>
     </dialog>
 

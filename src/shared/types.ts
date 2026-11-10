@@ -86,6 +86,8 @@ export interface AppSettings {
   customAgents: AgentProfile[];
   /** 对内置 agent 的修改（args / waitingRegex / quietMs） */
   agentOverrides: Record<string, Partial<Pick<AgentProfile, 'args' | 'waitingRegex' | 'quietMs' | 'command'>>>;
+  /** Skills 面板里手动添加的项目目录（会话的工作目录会自动纳入） */
+  skillProjects: string[];
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -101,7 +103,103 @@ export const DEFAULT_SETTINGS: AppSettings = {
   fontSize: 13,
   customAgents: [],
   agentOverrides: {},
+  skillProjects: [],
 };
+
+// ─────────────── Skills / 插件 ───────────────
+
+/**
+ * skill 的来源：
+ * - user：~/.claude/skills/<name>/SKILL.md
+ * - project：<项目>/.claude/skills/<name>/SKILL.md
+ * - plugin：已安装插件自带的 skills/
+ * - synced：claude.ai 同步下来的（~/.claude/skills/synced），只读
+ * - codex：~/.codex/skills，只扫描展示
+ */
+export type SkillSource = 'user' | 'project' | 'plugin' | 'synced' | 'codex';
+
+export interface SkillInfo {
+  name: string;
+  description: string;
+  source: SkillSource;
+  /** SKILL.md 完整路径 */
+  file: string;
+  dir: string;
+  /** source=plugin：所属插件 id（name@marketplace） */
+  pluginId?: string;
+  /** source=project：项目目录 */
+  projectPath?: string;
+  /** 在 settings 的 skillOverrides 里被关掉了 */
+  disabled: boolean;
+  /** frontmatter 里的 user-invocable / disable-model-invocation */
+  userInvocable?: boolean;
+  modelInvocation?: boolean;
+  /** 在 ~/.agents/skills/<name> 已有一份副本（Codex 能用） */
+  codexSynced: boolean;
+}
+
+export type PluginScope = 'user' | 'project' | 'local';
+
+export interface PluginInfo {
+  /** name@marketplace */
+  id: string;
+  name: string;
+  marketplace: string;
+  version: string;
+  scope: PluginScope;
+  /** scope 为 project/local 时绑定的项目 */
+  projectPath?: string;
+  enabled: boolean;
+  installPath: string;
+  installedAt: string;
+  lastUpdated: string;
+  description: string;
+  homepage: string;
+  /** 市场里有更新版本 */
+  updateAvailable: boolean;
+  latestVersion: string;
+  components: { skills: number; commands: number; agents: number; hooks: boolean; mcp: boolean };
+}
+
+export interface MarketPlugin {
+  id: string;
+  name: string;
+  marketplace: string;
+  description: string;
+  category: string;
+  homepage: string;
+  author: string;
+  installCount: number;
+  /** 已安装（任一作用域） */
+  installed: boolean;
+}
+
+export interface SkillsSnapshot {
+  /** 是否找到 claude CLI（没有就只能看不能装） */
+  claudePath: string;
+  skills: SkillInfo[];
+  plugins: PluginInfo[];
+  marketplaces: { name: string; source: string; lastUpdated: string }[];
+  /** 扫描过的项目目录 */
+  projects: string[];
+}
+
+export type PluginAction = 'install' | 'update' | 'uninstall' | 'enable' | 'disable';
+
+export interface PluginActionOptions {
+  scope: PluginScope;
+  projectPath?: string;
+  /** 市场声明了安装命令时，确认后带上其 sha256 重试 */
+  acceptSha?: string;
+}
+
+export interface PluginActionResult {
+  ok: boolean;
+  /** 给人看的输出（CLI 的 message 或原始输出） */
+  output: string;
+  /** CLI 要求确认一条市场声明的命令 */
+  needsConfirm?: { command: string; sha256: string };
+}
 
 export interface SwitchboardApi {
   listSessions(): Promise<SessionInfo[]>;
@@ -123,4 +221,14 @@ export interface SwitchboardApi {
   onUpdate(cb: (s: SessionInfo) => void): void;
   onRemoved(cb: (id: string) => void): void;
   onFocusSession(cb: (id: string) => void): void;
+
+  // Skills / 插件
+  skillsScan(): Promise<SkillsSnapshot>;
+  skillsMarket(refresh: boolean): Promise<{ list: MarketPlugin[]; error: string }>;
+  skillsMarketUpdate(): Promise<PluginActionResult>;
+  pluginAction(action: PluginAction, id: string, opts: PluginActionOptions): Promise<PluginActionResult>;
+  readSkill(file: string): Promise<string>;
+  /** 把一个 skill 文件夹复制到 ~/.agents/skills/<name>（Codex 的个人 skill 目录） */
+  copyToCodex(file: string): Promise<PluginActionResult>;
+  showInFolder(p: string): void;
 }

@@ -1,4 +1,5 @@
 import { Card } from './card';
+import { initSkills } from './skills';
 import { applyI18n, L, setLang, TR } from './lang';
 import { LANGS, type I18nKey, type Lang } from '../shared/i18n';
 import type { AgentInfo, AgentProfile, SwitchboardApi, AppSettings, Layout, SessionInfo, SessionStatus } from '../shared/types';
@@ -429,6 +430,15 @@ async function saveSettings(patch: Partial<AppSettings>) {
 function bindTopbar() {
   $('#btn-new').onclick = openNewDialog;
   $('#btn-agents').onclick = () => openAgentsDialog();
+  const skills = initSkills({
+    sessions: () => [...cards.values()].map((c) => c.info),
+    restart: (id) => sb.restartSession(id),
+    pickDir: () => sb.pickDir(settings.lastCwd),
+    addProject: async (dir) => {
+      if (!settings.skillProjects.includes(dir)) await saveSettings({ skillProjects: [...settings.skillProjects, dir] });
+    },
+  });
+  $('#btn-skills').onclick = () => skills.open();
   $('#btn-help').onclick = () => ($('#help-dialog') as HTMLDialogElement).showModal();
 
   document.querySelectorAll<HTMLButtonElement>('#layout-seg button').forEach((b) => {

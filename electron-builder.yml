@@ -2,7 +2,7 @@ appId: com.yzhao.switchboard
 npmRebuild: false
 productName: Switchboard
 directories:
-  output: release
+  output: release/${version}
 files:
   - dist/**
   - "!dist/**/*.map"
