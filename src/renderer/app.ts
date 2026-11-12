@@ -146,6 +146,7 @@ function applyLayout() {
  * - gridAuto：按会话数量自动取接近正方形的网格，铺满一屏
  */
 function computeGrid() {
+  if (!settings) return; // 启动时 settings 还没读回来就来了 resize 事件
   const n = Math.max(1, visibleOrder().length);
   const H = board.clientHeight - 20; // padding
   let cols = 1;

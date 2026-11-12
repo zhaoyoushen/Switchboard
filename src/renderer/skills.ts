@@ -59,6 +59,8 @@ export function initSkills(deps: SkillsDeps) {
   const projectSel = $('#sk-project') as HTMLSelectElement;
   const sourceSel = $('#sk-source') as HTMLSelectElement;
   const hostSel = $('#sk-host') as HTMLSelectElement;
+  const pluginScopeSel = $('#sk-plugin-scope') as HTMLSelectElement;
+  pluginScopeSel.onchange = () => renderPlugins();
   const viewDlg = $('#skill-view') as HTMLDialogElement;
 
   let tab: SkillsTab = 'skills';
@@ -358,8 +360,12 @@ export function initSkills(deps: SkillsDeps) {
     count.title = count.textContent;
 
     const q = search.value.trim().toLowerCase();
+    // 从别的页签跳过来看某个插件：作用域筛选别把它挡住
+    if (highlightPlugin && pluginScopeSel.value !== 'all' && pluginByKey(highlightPlugin)?.scope !== pluginScopeSel.value) pluginScopeSel.value = 'all';
+    const scope = pluginScopeSel.value;
     // 有更新的排前面，其余按名字
     const rows = snap.plugins
+      .filter((p) => scope === 'all' || p.scope === scope)
       .filter((p) => matches(q, p.name, p.description, p.marketplace, p.id, p.host))
       .sort((a, b) => Number(b.updateAvailable) - Number(a.updateAvailable) || a.name.localeCompare(b.name));
     if (!rows.length) {
