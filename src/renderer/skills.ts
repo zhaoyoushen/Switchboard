@@ -11,6 +11,7 @@ import type { I18nKey } from '../shared/i18n';
 import type {
   MarketPlugin,
   PluginAction,
+  PluginHost,
   PluginInfo,
   PluginScope,
   SessionInfo,
@@ -41,6 +42,11 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: 
 };
 const fmtCount = (n: number) => (n >= 1_000_000 ? (n / 1_000_000).toFixed(1) + 'M' : n >= 1000 ? (n / 1000).toFixed(n >= 10_000 ? 0 : 1) + 'k' : String(n));
 const TABS: SkillsTab[] = ['skills', 'plugins', 'market'];
+const HOST_NAME: Record<PluginHost, string> = { claude: 'Claude', codex: 'Codex' };
+/** Claude 的官方市场；Codex 认同一套格式，可以直接加进去 */
+const OFFICIAL_MARKET = { name: 'claude-plugins-official', source: 'anthropics/claude-plugins-official' };
+/** 同一个插件 id 可能在 claude 和 codex 下各装一份，界面上用 host:id 区分 */
+const pluginKey = (host: PluginHost, id: string) => `${host}:${id}`;
 
 export function initSkills(deps: SkillsDeps) {
   const dlg = $('#skills-dialog') as HTMLDialogElement;
@@ -52,6 +58,7 @@ export function initSkills(deps: SkillsDeps) {
   const scopeSel = $('#sk-scope') as HTMLSelectElement;
   const projectSel = $('#sk-project') as HTMLSelectElement;
   const sourceSel = $('#sk-source') as HTMLSelectElement;
+  const hostSel = $('#sk-host') as HTMLSelectElement;
   const viewDlg = $('#skill-view') as HTMLDialogElement;
 
   let tab: SkillsTab = 'skills';
@@ -59,12 +66,17 @@ export function initSkills(deps: SkillsDeps) {
   let market: MarketPlugin[] | null = null;
   let marketError = '';
   let busy = false;
-  /** 有过改动，提示重启 */
-  let dirty = false;
+  /** 市场页当前看的是哪个 CLI 的市场；第一次扫描后按装了哪个 CLI 决定默认值 */
+  let host: PluginHost = 'claude';
+  let hostChosen = false;
+  /** 当前 host 已配置的市场名 */
+  let marketNames: string[] = [];
+  /** 哪个 CLI 的插件有过改动，提示重启它的会话 */
+  const dirty = new Set<PluginHost>();
   let viewingFile = '';
-  /** skills 页：只看某个插件的 skill（从插件页跳过来时设置） */
+  /** skills 页：只看某个插件的 skill（从插件页跳过来时设置），值是 pluginKey */
   let pluginFilter = '';
-  /** plugins 页：渲染后高亮并滚到这个插件（从 skills 页跳过来时设置） */
+  /** plugins 页：渲染后高亮并滚到这个插件（从 skills 页跳过来时设置），值是 pluginKey */
   let highlightPlugin = '';
 
   // ───────── 状态栏 ─────────
@@ -73,22 +85,26 @@ export function initSkills(deps: SkillsDeps) {
     status.className = kind;
   }
 
-  function claudeSessions() {
-    return deps.sessions().filter((s) => s.agentId === 'claude' && s.status !== 'exited');
+  const cliPath = (h: PluginHost) => (h === 'codex' ? snap?.codexPath : snap?.claudePath) ?? '';
+
+  /** 改动过的 CLI 对应的、还活着的会话（内置 agent 的 id 就是 claude / codex） */
+  function staleSessions() {
+    return deps.sessions().filter((s) => dirty.has(s.agentId as PluginHost) && s.status !== 'exited');
   }
+  const dirtyNames = () => [...dirty].map((h) => HOST_NAME[h]).join(' / ');
 
   function refreshRestartHint() {
-    const n = dirty ? claudeSessions().length : 0;
+    const n = staleSessions().length;
     const box = $('#sk-restart');
     box.hidden = n === 0;
-    if (n) $('#sk-restart-text').textContent = L('skills.restartHint', { n });
+    if (n) $('#sk-restart-text').textContent = L('skills.restartHint', { n, who: dirtyNames() });
   }
 
   $('#sk-restart-all').onclick = async () => {
-    const list = claudeSessions();
-    if (!list.length || !confirm(L('skills.confirmRestart', { n: list.length }))) return;
+    const list = staleSessions();
+    if (!list.length || !confirm(L('skills.confirmRestart', { n: list.length, who: dirtyNames() }))) return;
     for (const s of list) await deps.restart(s.id);
-    dirty = false;
+    dirty.clear();
     refreshRestartHint();
   };
 
@@ -159,17 +175,45 @@ export function initSkills(deps: SkillsDeps) {
 
   async function rescan() {
     snap = await sb.skillsScan();
-    const cliText = snap.claudePath ? L('skills.cli', { path: snap.claudePath }) : L('skills.noClaude');
+    const found = (['claude', 'codex'] as PluginHost[]).filter((h) => cliPath(h));
+    const cliText = found.length ? found.map((h) => L('skills.cli', { name: h, path: cliPath(h) })).join('   ·   ') : L('skills.noCli');
     for (const id of ['#sk-cli', '#sk-cli2']) {
       const cli = $(id);
       cli.textContent = cliText;
       cli.title = cliText;
-      cli.style.color = snap.claudePath ? '' : 'var(--yellow)';
+      cli.style.color = found.length ? '' : 'var(--yellow)';
+    }
+    // 只装了 codex 的机器：市场默认看 Codex 的
+    if (!hostChosen && found.length) {
+      hostChosen = true;
+      if (!snap.claudePath && snap.codexPath) setHost('codex');
     }
     fillProjects();
-    if (market) market = market.map((p) => ({ ...p, installed: snap!.plugins.some((i) => i.id === p.id) }));
+    if (market) market = market.map((p) => ({ ...p, installed: !!pluginByKey(pluginKey(p.host, p.id)) }));
     render();
     refreshRestartHint();
+  }
+
+  /** 切换市场页的目标 CLI：两边的市场各管各的，要重新读 */
+  function setHost(h: PluginHost) {
+    host = h;
+    hostChosen = true;
+    hostSel.value = h;
+    market = null;
+    marketError = '';
+    marketNames = [];
+    marketPage = 0;
+    syncMarketToolbar();
+    if (tab === 'market') loadMarket(false);
+  }
+  hostSel.onchange = () => setHost(hostSel.value as PluginHost);
+
+  function syncMarketToolbar() {
+    // Codex 的插件只有全局一种装法
+    $('#sk-scope-ctl').hidden = host === 'codex';
+    $('#sk-project-ctl').hidden = host === 'codex' || scopeSel.value === 'user';
+    // Codex 还没加 Claude 官方市场：给个一键添加
+    $('#sk-add-official').hidden = !(host === 'codex' && !!cliPath('codex') && !!market && !marketNames.includes(OFFICIAL_MARKET.name));
   }
 
   function fillProjects() {
@@ -181,12 +225,13 @@ export function initSkills(deps: SkillsDeps) {
       projectSel.append(o);
     }
     if (cur && [...projectSel.options].some((o) => o.value === cur)) projectSel.value = cur;
-    $('#sk-project-ctl').hidden = scopeSel.value === 'user';
+    syncMarketToolbar();
   }
-  scopeSel.onchange = () => ($('#sk-project-ctl').hidden = scopeSel.value === 'user');
+  scopeSel.onchange = () => syncMarketToolbar();
 
   const matches = (q: string, ...fields: (string | undefined)[]) => !q || fields.some((f) => f?.toLowerCase().includes(q));
-  const pluginById = (id: string) => snap?.plugins.find((p) => p.id === id);
+  const pluginByKey = (key: string) => snap?.plugins.find((p) => pluginKey(p.host, p.id) === key);
+  const skillPluginKey = (s: SkillInfo) => (s.pluginId ? pluginKey(s.pluginHost ?? 'claude', s.pluginId) : '');
 
   // ───────── Skills 页 ─────────
   function renderSkills() {
@@ -194,7 +239,7 @@ export function initSkills(deps: SkillsDeps) {
     if (!snap) return;
     const q = search.value.trim().toLowerCase();
     // 筛选的插件已经被卸载：取消筛选，别留一个空列表
-    if (pluginFilter && !pluginById(pluginFilter)) {
+    if (pluginFilter && !pluginByKey(pluginFilter)) {
       pluginFilter = '';
       sourceSel.value = 'all';
     }
@@ -202,8 +247,8 @@ export function initSkills(deps: SkillsDeps) {
     const chip = $('#sk-plugin-filter');
     chip.hidden = !pluginFilter;
     if (pluginFilter) {
-      const pl = pluginById(pluginFilter);
-      $('#sk-plugin-filter-text').textContent = L('skills.filter.plugin', { name: pl?.name ?? pluginFilter });
+      const pl = pluginByKey(pluginFilter);
+      $('#sk-plugin-filter-text').textContent = L('skills.filter.plugin', { name: pl ? `${pl.name} · ${HOST_NAME[pl.host]}` : pluginFilter });
       sourceSel.value = 'plugin';
     }
     const src = sourceSel.value as SkillSource | 'all';
@@ -226,8 +271,8 @@ export function initSkills(deps: SkillsDeps) {
     if (want('project')) for (const p of snap.projects) addGroup(L('skills.group.project'), p, bySource('project').filter((s) => s.projectPath === p));
     if (want('user')) addGroup(L('skills.group.user'), '~/.claude/skills', bySource('user'));
     if (want('plugin')) {
-      const rows = bySource('plugin').filter((s) => !pluginFilter || s.pluginId === pluginFilter);
-      addGroup(L('skills.group.plugin'), '~/.claude/plugins/cache', rows);
+      const rows = bySource('plugin').filter((s) => !pluginFilter || skillPluginKey(s) === pluginFilter);
+      addGroup(L('skills.group.plugin'), '~/.claude/plugins/cache · ~/.codex/plugins/cache', rows);
     }
     if (want('synced')) addGroup(L('skills.group.synced'), '~/.claude/skills/synced', bySource('synced'));
     if (want('codex')) addGroup(L('skills.group.codex'), '~/.agents/skills · ~/.codex/skills · ./.agents/skills', bySource('codex'));
@@ -244,11 +289,12 @@ export function initSkills(deps: SkillsDeps) {
     if (s.codexSynced) name.append(el('span', 'tag ok', L('skills.codex.synced')));
     if (s.source === 'plugin' && s.pluginId) {
       // 来源插件：点一下跳到插件页
-      const pl = pluginById(s.pluginId);
-      const t = el('span', 'tag link', '🧩 ' + (pl?.name ?? s.pluginId));
+      const key = skillPluginKey(s);
+      const pl = pluginByKey(key);
+      const t = el('span', 'tag link', '🧩 ' + (pl?.name ?? s.pluginId) + (s.pluginHost === 'codex' ? ' · Codex' : ''));
       t.title = L('skills.tag.plugin.title');
       t.onclick = () => {
-        highlightPlugin = s.pluginId!;
+        highlightPlugin = key;
         jumpTo('plugins');
       };
       name.append(t);
@@ -262,7 +308,8 @@ export function initSkills(deps: SkillsDeps) {
     const folder = el('button', '', L('skills.folder'));
     folder.onclick = () => sb.showInFolder(s.file);
     acts.append(view, folder);
-    if (s.source !== 'codex') {
+    // 已经在 Codex 那边的（Codex 的 skill 目录、Codex 装的插件）不用再复制
+    if (s.source !== 'codex' && s.pluginHost !== 'codex') {
       const cx = el('button', '', L(s.codexSynced ? 'skills.codex.resync' : 'skills.codex.copy'));
       cx.title = L(s.codexSynced ? 'skills.codex.resync.title' : 'skills.codex.copy.title');
       cx.onclick = () => copyToCodex(s);
@@ -313,7 +360,7 @@ export function initSkills(deps: SkillsDeps) {
     const q = search.value.trim().toLowerCase();
     // 有更新的排前面，其余按名字
     const rows = snap.plugins
-      .filter((p) => matches(q, p.name, p.description, p.marketplace, p.id))
+      .filter((p) => matches(q, p.name, p.description, p.marketplace, p.id, p.host))
       .sort((a, b) => Number(b.updateAvailable) - Number(a.updateAvailable) || a.name.localeCompare(b.name));
     if (!rows.length) {
       pluginList.append(el('div', 'sk-empty', L('skills.empty')));
@@ -322,7 +369,7 @@ export function initSkills(deps: SkillsDeps) {
     let hl: HTMLElement | null = null;
     for (const p of rows) {
       const r = pluginRow(p);
-      if (p.id === highlightPlugin) hl = r;
+      if (pluginKey(p.host, p.id) === highlightPlugin) hl = r;
       pluginList.append(r);
     }
     if (hl) {
@@ -336,11 +383,12 @@ export function initSkills(deps: SkillsDeps) {
 
   function pluginRow(pl: PluginInfo) {
     const row = el('div', 'sk-row pl');
-    const can = !!snap?.claudePath;
+    const can = !!cliPath(pl.host);
     const c = pl.components;
 
-    // 左：名字 + 状态 + 版本 / 市场 / 作用域
+    // 左：名字 + 哪个 CLI 的 + 状态 + 版本 / 市场 / 作用域
     const name = el('div', 'r-name', pl.name);
+    name.append(el('span', 'tag host-' + pl.host, HOST_NAME[pl.host]));
     name.append(el('span', 'tag ' + (pl.enabled ? 'ok' : 'off'), L(pl.enabled ? 'skills.plugin.enabled' : 'skills.plugin.disabled')));
     if (pl.updateAvailable) name.append(el('span', 'tag hot', L('skills.plugin.updateTo', { v: pl.latestVersion || '?' })));
     const meta = el('div', 'r-meta');
@@ -361,7 +409,7 @@ export function initSkills(deps: SkillsDeps) {
       const a = el('span', 'link', L('skills.plugin.nSkills', { n: c.skills }));
       a.title = L('skills.plugin.nSkills.title');
       a.onclick = () => {
-        pluginFilter = pl.id;
+        pluginFilter = pluginKey(pl.host, pl.id);
         sourceSel.value = 'plugin';
         jumpTo('skills');
       };
@@ -380,12 +428,13 @@ export function initSkills(deps: SkillsDeps) {
     const acts = el('div', 'r-actions');
     const btn = (label: string, action: PluginAction, hot = false) => {
       const b = el('button', hot ? 'hot' : '', label);
-      b.dataset.cli = '1';
+      b.dataset.cli = pl.host;
       b.disabled = !can || busy;
-      b.onclick = () => runAction(action, pl.id, pl.name, pl.scope, pl.projectPath);
+      b.onclick = () => runAction(action, pl.host, pl.id, pl.name, pl.scope, pl.projectPath);
       return b;
     };
-    acts.append(btn(L(pl.enabled ? 'skills.plugin.disable' : 'skills.plugin.enable'), pl.enabled ? 'disable' : 'enable'));
+    // codex CLI 没有启用 / 禁用的子命令（在 codex 里用 /plugins 切）
+    if (pl.host === 'claude') acts.append(btn(L(pl.enabled ? 'skills.plugin.disable' : 'skills.plugin.enable'), pl.enabled ? 'disable' : 'enable'));
     acts.append(btn(L('skills.plugin.update'), 'update', pl.updateAvailable));
     acts.append(btn(L('skills.plugin.uninstall'), 'uninstall'));
     if (pl.homepage) {
@@ -409,9 +458,13 @@ export function initSkills(deps: SkillsDeps) {
     marketList.innerHTML = '';
     marketList.append(el('div', 'sk-empty', L('skills.market.loading')));
     $('#sk-market-count').textContent = '';
-    const r = await sb.skillsMarket(refresh);
+    const h = host;
+    const r = await sb.skillsMarket(h, refresh);
+    if (h !== host) return; // 等的时候切到另一个 CLI 了，这份结果作废
     if (r.error) marketError = r.error;
     else market = r.list;
+    marketNames = r.marketplaces;
+    syncMarketToolbar();
     renderMarket();
   }
 
@@ -419,9 +472,20 @@ export function initSkills(deps: SkillsDeps) {
     if (busy) return;
     setBusy(true);
     setStatus(L('skills.marketRefresh').replace(/^↻\s*/, '') + '…', 'busy');
-    const r = await sb.skillsMarketUpdate();
+    const r = await sb.skillsMarketUpdate(host);
     setBusy(false);
     setStatus(r.ok ? L('skills.market.updated') : r.output, r.ok ? 'ok' : 'err');
+    await loadMarket(true);
+    await rescan();
+  };
+
+  $('#sk-add-official').onclick = async () => {
+    if (busy) return;
+    setBusy(true);
+    setStatus(L('skills.market.adding', { source: OFFICIAL_MARKET.source }), 'busy');
+    const r = await sb.skillsMarketAdd(OFFICIAL_MARKET.source);
+    setBusy(false);
+    setStatus(r.ok ? L('skills.market.added', { name: r.output }) : L('skills.market.addFailed', { msg: r.output }), r.ok ? 'ok' : 'err');
     await loadMarket(true);
     await rescan();
   };
@@ -445,6 +509,10 @@ export function initSkills(deps: SkillsDeps) {
     const count = $('#sk-market-count');
     count.textContent = '';
     pager.hidden = true;
+    if (snap && !cliPath(host)) {
+      marketList.append(el('div', 'sk-empty', L('skills.market.noCli', { name: host })));
+      return;
+    }
     if (marketError) {
       marketList.append(el('div', 'sk-empty', L('skills.market.error', { msg: marketError })));
       return;
@@ -453,8 +521,13 @@ export function initSkills(deps: SkillsDeps) {
       marketList.append(el('div', 'sk-empty', L('skills.market.loading')));
       return;
     }
+    if (!market.length && host === 'codex') {
+      // Codex 默认没有配置任何市场，列表是空的；指一下上面的按钮
+      marketList.append(el('div', 'sk-empty', L('skills.market.codexEmpty')));
+      return;
+    }
     const q = search.value.trim().toLowerCase();
-    const hits = market.filter((p) => matches(q, p.name, p.description, p.category, p.author));
+    const hits = market.filter((p) => matches(q, p.name, p.description, p.category, p.author, p.marketplace));
     if (!hits.length) {
       marketList.append(el('div', 'sk-empty', L('skills.empty')));
       return;
@@ -488,7 +561,8 @@ export function initSkills(deps: SkillsDeps) {
     const name = el('div', 'r-name', p.name);
     if (p.category) name.append(el('span', 'tag', p.category));
     const meta = el('div', 'r-meta');
-    [p.marketplace, p.author, L('skills.market.installs', { n: fmtCount(p.installCount) })].filter(Boolean).forEach((t, i) => {
+    // codex 的列表没有安装量，0 就不显示
+    [p.marketplace, p.author, p.installCount ? L('skills.market.installs', { n: fmtCount(p.installCount) }) : ''].filter(Boolean).forEach((t, i) => {
       if (i) meta.append(' · ');
       meta.append(el('span', 'nowrap', t)); // 每段不内部换行，避免 "1.3M" 被拆开
     });
@@ -507,19 +581,19 @@ export function initSkills(deps: SkillsDeps) {
       // 已装：点标签跳到插件页看它
       const t = el('span', 'tag ok link', L('skills.market.installed'));
       t.onclick = () => {
-        highlightPlugin = p.id;
+        highlightPlugin = pluginKey(p.host, p.id);
         jumpTo('plugins');
       };
       acts.append(t);
     } else {
       const b = el('button', 'primary', L('skills.market.install'));
-      b.dataset.cli = '1';
-      b.disabled = !snap?.claudePath || busy;
+      b.dataset.cli = p.host;
+      b.disabled = !cliPath(p.host) || busy;
       b.onclick = () => {
-        const scope = scopeSel.value as PluginScope;
+        const scope = p.host === 'codex' ? 'user' : (scopeSel.value as PluginScope);
         const project = scope === 'user' ? undefined : projectSel.value;
         if (scope !== 'user' && !project) return setStatus(L('skills.market.needProject'), 'err');
-        runAction('install', p.id, p.name, scope, project);
+        runAction('install', p.host, p.id, p.name, scope, project);
       };
       acts.append(b);
     }
@@ -530,29 +604,30 @@ export function initSkills(deps: SkillsDeps) {
   // ───────── 执行动作 ─────────
   function setBusy(b: boolean) {
     busy = b;
-    const can = !!snap?.claudePath;
-    // 忙的时候所有行内按钮都禁；需要 claude CLI 的按钮在没有 CLI 时一直禁（底部翻页按钮不在 .sk-row 里，不动）
-    dlg.querySelectorAll<HTMLButtonElement>('.sk-row button, #sk-market-refresh').forEach((x) => (x.disabled = b || (x.dataset.cli === '1' && !can)));
+    // 忙的时候所有行内按钮都禁；需要某个 CLI 的按钮（data-cli="claude|codex"）在没有那个 CLI 时一直禁（底部翻页按钮不在 .sk-row 里，不动）
+    dlg
+      .querySelectorAll<HTMLButtonElement>('.sk-row button, #sk-market-refresh, #sk-add-official')
+      .forEach((x) => (x.disabled = b || (!!x.dataset.cli && !cliPath(x.dataset.cli as PluginHost))));
   }
 
-  async function runAction(action: PluginAction, id: string, name: string, scope: PluginScope, projectPath?: string, acceptSha?: string) {
+  async function runAction(action: PluginAction, h: PluginHost, id: string, name: string, scope: PluginScope, projectPath?: string, acceptSha?: string) {
     if (busy) return;
     if (action === 'uninstall' && !acceptSha && !confirm(L('skills.confirmUninstall', { name }))) return;
     const label = L(`skills.action.${action}` as I18nKey);
     setBusy(true);
     setStatus(L('skills.busy', { action: label, name }), 'busy');
-    const r = await sb.pluginAction(action, id, { scope, projectPath, acceptSha });
+    const r = await sb.pluginAction(action, id, { host: h, scope, projectPath, acceptSha });
     setBusy(false);
     if (r.needsConfirm) {
       if (confirm(L('skills.confirmCommand', { name, cmd: r.needsConfirm.command }))) {
-        return runAction(action, id, name, scope, projectPath, r.needsConfirm.sha256);
+        return runAction(action, h, id, name, scope, projectPath, r.needsConfirm.sha256);
       }
       setStatus('', '');
       return;
     }
     if (r.ok) {
       setStatus(L('skills.done', { action: label, name }) + (r.output && r.output !== 'OK' ? '\n' + r.output : ''), 'ok');
-      dirty = true;
+      dirty.add(h);
     } else {
       setStatus(L('skills.failed', { action: label, name, msg: r.output }), 'err');
     }

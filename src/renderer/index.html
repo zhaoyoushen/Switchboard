@@ -186,7 +186,13 @@
 
       <div id="sk-market" class="sk-pane" hidden>
         <div class="sk-toolbar">
-          <span class="ctl"><span data-i18n="skills.scope"></span>
+          <span class="ctl"><span data-i18n="skills.host"></span>
+            <select id="sk-host" data-i18n-title="skills.host.title">
+              <option value="claude">Claude Code</option>
+              <option value="codex">Codex</option>
+            </select>
+          </span>
+          <span class="ctl" id="sk-scope-ctl"><span data-i18n="skills.scope"></span>
             <select id="sk-scope">
               <option value="user" data-i18n="skills.scope.user"></option>
               <option value="project" data-i18n="skills.scope.project"></option>
@@ -194,6 +200,7 @@
             </select>
           </span>
           <span class="ctl" id="sk-project-ctl" hidden><span data-i18n="skills.market.project"></span> <select id="sk-project"></select></span>
+          <button type="button" id="sk-add-official" hidden data-i18n="skills.market.addOfficial" data-i18n-title="skills.market.addOfficial.title"></button>
           <span class="spacer"></span>
           <span id="sk-market-count" class="muted"></span>
           <span class="sk-pager" id="sk-pager" hidden>

@@ -10,9 +10,11 @@ import os from 'node:os';
 import path from 'node:path';
 import type {
   MarketPlugin,
+  MarketResult,
   PluginAction,
   PluginActionOptions,
   PluginActionResult,
+  PluginHost,
   PluginInfo,
   PluginScope,
   SkillInfo,
@@ -32,7 +34,14 @@ const USER_SKILLS_DIR = path.join(CLAUDE_DIR, 'skills');
 const AGENTS_SKILLS_DIR = path.join(HOME, '.agents', 'skills');
 const CODEX_USER_SKILL_DIRS = [AGENTS_SKILLS_DIR, path.join(HOME, '.codex', 'skills')];
 
+/** Codex 的数据目录：插件装在 plugins/cache/<市场>/<插件>/<版本>，市场快照在 .tmp/marketplaces/<市场> */
+const CODEX_HOME = process.env.CODEX_HOME || path.join(HOME, '.codex');
+const CODEX_PLUGIN_CACHE = path.join(CODEX_HOME, 'plugins', 'cache');
+const CODEX_MARKETPLACES_DIR = path.join(CODEX_HOME, '.tmp', 'marketplaces');
+
 const PLUGIN_ID_RE = /^[\w.-]+(@[\w.-]+)?$/;
+/** `codex plugin marketplace add` 的来源：owner/repo 或 https git URL */
+const MARKET_SOURCE_RE = /^([\w.-]+\/[\w.-]+|https:\/\/[\w.-]+\/[\w./-]+)$/;
 
 // ─────────────── 小工具 ───────────────
 
@@ -199,23 +208,134 @@ function knownMarketplaces(): Record<string, KnownMarketplace> {
   return readJson(path.join(PLUGINS_DIR, 'known_marketplaces.json')) ?? {};
 }
 
-/** 读某个市场的 marketplace.json，按插件名索引 */
-function marketplaceIndex(name: string, km: KnownMarketplace): Map<string, MarketplaceEntry> {
-  const dir = km.installLocation || path.join(PLUGINS_DIR, 'marketplaces', name);
-  const j = readJson(path.join(dir, '.claude-plugin', 'marketplace.json'));
+/** 读一个市场目录里的 marketplace.json，按插件名索引（Codex 自己的位置是 .agents/plugins，也认 .claude-plugin） */
+function marketplaceIndexAt(dir: string): Map<string, MarketplaceEntry> {
+  const j = readJson(path.join(dir, '.claude-plugin', 'marketplace.json')) ?? readJson(path.join(dir, '.agents', 'plugins', 'marketplace.json'));
   const map = new Map<string, MarketplaceEntry>();
   for (const p of j?.plugins ?? []) if (p?.name) map.set(p.name, p);
   return map;
+}
+
+function marketplaceIndex(name: string, km: KnownMarketplace): Map<string, MarketplaceEntry> {
+  return marketplaceIndexAt(km.installLocation || path.join(PLUGINS_DIR, 'marketplaces', name));
+}
+
+/** 插件清单：Claude 的在 .claude-plugin/plugin.json，Codex 原生插件在 .codex-plugin/plugin.json */
+function readPluginManifest(dir: string): any {
+  return readJson(path.join(dir, '.claude-plugin', 'plugin.json')) ?? readJson(path.join(dir, '.codex-plugin', 'plugin.json')) ?? {};
 }
 
 /** 市场里该插件的最新版本标识：相对路径插件读其 plugin.json 的 version，否则用 source.sha */
 function latestOf(entry: MarketplaceEntry | undefined, mktDir: string): { version: string; sha: string } {
   if (!entry) return { version: '', sha: '' };
   if (typeof entry.source === 'string') {
-    const pj = readJson(path.join(mktDir, entry.source, '.claude-plugin', 'plugin.json'));
-    return { version: pj?.version ?? '', sha: '' };
+    return { version: readPluginManifest(path.join(mktDir, entry.source)).version ?? '', sha: '' };
   }
   return { version: entry.source?.ref && !/^(main|master|HEAD)$/i.test(entry.source.ref) ? entry.source.ref : '', sha: entry.source?.sha ?? '' };
+}
+
+function pluginComponents(installPath: string, skills: number): PluginInfo['components'] {
+  return {
+    skills,
+    commands: countFiles(path.join(installPath, 'commands'), '.md'),
+    agents: countFiles(path.join(installPath, 'agents'), '.md'),
+    hooks: fs.existsSync(path.join(installPath, 'hooks', 'hooks.json')) || fs.existsSync(path.join(installPath, 'hooks.json')),
+    mcp: fs.existsSync(path.join(installPath, '.mcp.json')),
+  };
+}
+
+// ─────────────── Codex 的插件 ───────────────
+
+/**
+ * 只读 ~/.codex/config.toml 里我们关心的两种表：
+ *   [plugins."name@market"]  enabled = true|false
+ *   [marketplaces.name]      source = "…"
+ * 不是完整的 TOML 解析；写入一律交给 codex CLI。
+ */
+function codexConfig(): { plugins: Record<string, boolean>; marketplaces: Record<string, string> } {
+  const plugins: Record<string, boolean> = {};
+  const marketplaces: Record<string, string> = {};
+  let text = '';
+  try {
+    text = fs.readFileSync(path.join(CODEX_HOME, 'config.toml'), 'utf8');
+  } catch {
+    return { plugins, marketplaces };
+  }
+  let cur: { kind: 'plugin' | 'market'; key: string } | null = null;
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim();
+    const head = /^\[(.+)\]$/.exec(line);
+    if (head) {
+      const p = /^plugins\."([^"]+)"$/.exec(head[1]);
+      const m = /^marketplaces\.(?:"([^"]+)"|([\w-]+))$/.exec(head[1]);
+      cur = p ? { kind: 'plugin', key: p[1] } : m ? { kind: 'market', key: m[1] ?? m[2] } : null;
+      if (cur?.kind === 'plugin') plugins[cur.key] ??= true;
+      if (cur?.kind === 'market') marketplaces[cur.key] ??= '';
+      continue;
+    }
+    if (!cur) continue;
+    const kv = /^([\w-]+)\s*=\s*(.+?)\s*(#.*)?$/.exec(line);
+    if (!kv) continue;
+    if (cur.kind === 'plugin' && kv[1] === 'enabled') plugins[cur.key] = kv[2] !== 'false';
+    if (cur.kind === 'market' && kv[1] === 'source') marketplaces[cur.key] = kv[2].replace(/^["']|["']$/g, '');
+  }
+  return { plugins, marketplaces };
+}
+
+/** Codex 某个市场的本地目录：git 市场在 .tmp/marketplaces/<名>，本地市场就是 source 自己 */
+function codexMarketDir(name: string, source: string): string {
+  const snap = path.join(CODEX_MARKETPLACES_DIR, name);
+  return isDir(snap) || !source || !isDir(source) ? snap : source;
+}
+
+function scanCodexPlugins(skills: SkillInfo[], plugins: PluginInfo[]) {
+  const cfg = codexConfig();
+  for (const mktPath of subdirs(CODEX_PLUGIN_CACHE)) {
+    const marketplace = path.basename(mktPath);
+    const mktDir = codexMarketDir(marketplace, cfg.marketplaces[marketplace] ?? '');
+    const index = marketplaceIndexAt(mktDir);
+    for (const plPath of subdirs(mktPath)) {
+      // 每个版本一个目录，取最新的那个
+      const versions = subdirs(plPath)
+        .map((d) => ({ d, t: fs.statSync(d).mtimeMs }))
+        .sort((a, b) => b.t - a.t);
+      if (!versions.length) continue;
+      const installPath = versions[0].d;
+      const name = path.basename(plPath);
+      const id = `${name}@${marketplace}`;
+      const pj = readPluginManifest(installPath);
+      const entry = index.get(name);
+      const version: string = pj.version || path.basename(installPath);
+      const latest = latestOf(entry, mktDir);
+
+      const pluginSkills: SkillInfo[] = [];
+      for (const d of subdirs(path.join(installPath, 'skills'))) {
+        const s = readSkillDir(d, 'plugin', { pluginId: id, pluginHost: 'codex', codexSynced: false });
+        if (s) pluginSkills.push(s);
+      }
+      skills.push(...pluginSkills);
+
+      const stat = fs.statSync(installPath);
+      plugins.push({
+        host: 'codex',
+        id,
+        name,
+        marketplace,
+        version,
+        scope: 'user',
+        enabled: cfg.plugins[id] ?? true,
+        installPath,
+        installedAt: stat.birthtime.toISOString(),
+        lastUpdated: stat.mtime.toISOString(),
+        description: pj.description || entry?.description || '',
+        homepage: pj.homepage || entry?.homepage || (typeof entry?.source === 'object' ? entry.source.url ?? '' : '') || '',
+        // 按 sha 钉住的插件 Codex 不记录装的是哪个 commit，只能比版本号
+        updateAvailable: !!latest.version && latest.version !== version,
+        latestVersion: latest.version,
+        components: pluginComponents(installPath, pluginSkills.length),
+      });
+    }
+  }
 }
 
 // ─────────────── 扫描 ───────────────
@@ -283,7 +403,7 @@ export function scanSkills(projectDirs: string[]): SkillsSnapshot {
     const skillsDir = path.join(installPath, 'skills');
     const pluginSkills: SkillInfo[] = [];
     for (const d of subdirs(skillsDir)) {
-      const s = readSkillDir(d, 'plugin', { pluginId: id });
+      const s = readSkillDir(d, 'plugin', { pluginId: id, pluginHost: 'claude' });
       if (!s) continue;
       const over = [userBits.skillOverrides, ...(projectPath ? projectSettingsFiles(projectPath).map((f) => readSettingsBits(f).skillOverrides) : [])];
       s.disabled = skillOff(over, s.name, `${name}:${s.name}`);
@@ -292,6 +412,7 @@ export function scanSkills(projectDirs: string[]): SkillsSnapshot {
     skills.push(...pluginSkills);
 
     plugins.push({
+      host: 'claude',
       id,
       name,
       marketplace,
@@ -306,14 +427,15 @@ export function scanSkills(projectDirs: string[]): SkillsSnapshot {
       homepage: pj.homepage || entry?.homepage || (typeof entry?.source === 'object' ? entry.source.url ?? '' : '') || '',
       updateAvailable,
       latestVersion: latest.version || (latest.sha ? latest.sha.slice(0, 7) : ''),
-      components: {
-        skills: pluginSkills.length,
-        commands: countFiles(path.join(installPath, 'commands'), '.md'),
-        agents: countFiles(path.join(installPath, 'agents'), '.md'),
-        hooks: fs.existsSync(path.join(installPath, 'hooks', 'hooks.json')) || fs.existsSync(path.join(installPath, 'hooks.json')),
-        mcp: fs.existsSync(path.join(installPath, '.mcp.json')),
-      },
+      components: pluginComponents(installPath, pluginSkills.length),
     });
+  }
+
+  // Codex 装的插件（~/.codex/plugins/cache）
+  try {
+    scanCodexPlugins(skills, plugins);
+  } catch {
+    /* 目录结构不认识就当没有 */
   }
 
   // claude.ai 同步的
@@ -335,6 +457,7 @@ export function scanSkills(projectDirs: string[]): SkillsSnapshot {
 
   return {
     claudePath: resolveCommand('claude'),
+    codexPath: resolveCommand('codex'),
     skills,
     plugins,
     marketplaces: Object.entries(km).map(([name, m]) => ({
@@ -354,17 +477,24 @@ interface RunResult {
   stderr: string;
 }
 
-function runClaude(args: string[], cwd?: string, timeoutMs = 10 * 60_000): Promise<RunResult> {
+function runCli(host: PluginHost, args: string[], cwd?: string, timeoutMs = 10 * 60_000): Promise<RunResult> {
   return new Promise((resolve) => {
-    const exe = resolveCommand('claude');
-    if (!exe) return resolve({ code: -1, stdout: '', stderr: 'claude CLI not found' });
+    const exe = resolveCommand(host);
+    if (!exe) return resolve({ code: -1, stdout: '', stderr: `${host} CLI not found` });
     const useShell = /\.(cmd|bat)$/i.test(exe);
+    const env: NodeJS.ProcessEnv = { ...process.env, NO_COLOR: '1', FORCE_COLOR: '0' };
+    // Codex 用 git clone 拉市场，Windows 上深层路径会 "Filename too long"；只对这次调用打开 core.longpaths
+    if (host === 'codex' && !env.GIT_CONFIG_COUNT) {
+      env.GIT_CONFIG_COUNT = '1';
+      env.GIT_CONFIG_KEY_0 = 'core.longpaths';
+      env.GIT_CONFIG_VALUE_0 = 'true';
+    }
     const child = spawn(useShell ? `"${exe}"` : exe, args, {
       cwd: cwd && isDir(cwd) ? cwd : HOME,
       windowsHide: true,
       shell: useShell,
       stdio: ['ignore', 'pipe', 'pipe'],
-      env: { ...process.env, NO_COLOR: '1', FORCE_COLOR: '0' },
+      env,
     });
     let stdout = '';
     let stderr = '';
@@ -401,12 +531,48 @@ function lastJsonLine(stdout: string): any {
 
 const strip = (s: string) => s.replace(/\x1b\[[0-9;]*m/g, '').trim();
 
+/** codex 的 --json 输出是多行的整段 JSON；失败时 stdout 为空，stderr 里是 "Error: …"（前面可能有 WARNING 行） */
+function parseJson(stdout: string): any {
+  try {
+    return JSON.parse(stdout);
+  } catch {
+    return lastJsonLine(stdout);
+  }
+}
+const codexError = (r: RunResult) =>
+  strip(r.stderr)
+    .split(/\r?\n/)
+    .filter((l) => l.trim() && !/^WARNING:/i.test(l))
+    .join('\n')
+    .replace(/^Error:\s*/i, '') ||
+  strip(r.stdout) ||
+  `exit ${r.code}`;
+
+async function codexPluginAction(action: PluginAction, id: string): Promise<PluginActionResult> {
+  if (action === 'enable' || action === 'disable') {
+    // codex CLI 没有启用 / 禁用的子命令（要在 TUI 的 /plugins 里切），我们不直接改 config.toml
+    return { ok: false, output: 'Codex: use /plugins inside codex to enable or disable a plugin' };
+  }
+  if (action === 'update') {
+    // 没有单独的 update：先刷新这个市场的快照，再 add 一次装上当前版本
+    const market = id.slice(id.lastIndexOf('@') + 1);
+    const up = await runCli('codex', ['plugin', 'marketplace', 'upgrade', market], HOME, 5 * 60_000);
+    marketCache.delete('codex');
+    if (up.code !== 0) return { ok: false, output: codexError(up) };
+  }
+  const r = await runCli('codex', ['plugin', action === 'uninstall' ? 'remove' : 'add', id, '--json'], HOME);
+  if (r.code !== 0) return { ok: false, output: codexError(r) };
+  const j = parseJson(r.stdout);
+  return { ok: true, output: j?.version ? `${j.name ?? id} ${j.version}` : 'OK' };
+}
+
 export async function pluginAction(action: PluginAction, id: string, opts: PluginActionOptions): Promise<PluginActionResult> {
   if (!PLUGIN_ID_RE.test(id)) return { ok: false, output: `invalid plugin id: ${id}` };
+  if (opts.host === 'codex') return codexPluginAction(action, id);
   const scope: PluginScope = opts.scope === 'project' || opts.scope === 'local' ? opts.scope : 'user';
   const args = ['plugin', action, id, '-s', scope, '--json'];
   if (opts.acceptSha && (action === 'install' || action === 'update')) args.push('--accept-command', opts.acceptSha);
-  const r = await runClaude(args, scope === 'user' ? HOME : opts.projectPath);
+  const r = await runCli('claude', args, scope === 'user' ? HOME : opts.projectPath);
   // CLI 的 --json 输出形如 {"command":"update","outcome":"ok"|"failed","message":"…","failureCode":"…"}
   const j = lastJsonLine(r.stdout);
   const human = strip(j?.message ?? j?.error ?? r.stdout) || strip(r.stderr);
@@ -419,50 +585,90 @@ export async function pluginAction(action: PluginAction, id: string, opts: Plugi
   return { ok, output: human || (ok ? 'OK' : `exit ${r.code}`) };
 }
 
-export async function marketplaceUpdate(): Promise<PluginActionResult> {
-  const r = await runClaude(['plugin', 'marketplace', 'update'], HOME, 5 * 60_000);
-  marketCache = null;
+export async function marketplaceUpdate(host: PluginHost): Promise<PluginActionResult> {
+  const r = await runCli(host, ['plugin', 'marketplace', host === 'codex' ? 'upgrade' : 'update'], HOME, 5 * 60_000);
+  marketCache.delete(host);
+  if (host === 'codex') return { ok: r.code === 0, output: r.code === 0 ? strip(r.stdout) || 'OK' : codexError(r) };
   return { ok: r.code === 0, output: strip(r.stdout) || strip(r.stderr) || (r.code === 0 ? 'OK' : `exit ${r.code}`) };
 }
 
-let marketCache: MarketPlugin[] | null = null;
+/** 给 Codex 加一个市场源。Codex 认 Claude 的市场格式，所以 anthropics/claude-plugins-official 可以直接加 */
+export async function marketplaceAdd(source: string): Promise<PluginActionResult> {
+  if (!MARKET_SOURCE_RE.test(source)) return { ok: false, output: `invalid marketplace source: ${source}` };
+  const r = await runCli('codex', ['plugin', 'marketplace', 'add', source, '--json'], HOME, 5 * 60_000);
+  marketCache.delete('codex');
+  if (r.code !== 0) return { ok: false, output: codexError(r) };
+  return { ok: true, output: parseJson(r.stdout)?.marketplaceName ?? 'OK' };
+}
 
-/** 市场里全部可装的插件（约 4000 条，CLI 读本地缓存，一两秒） */
-export async function marketList(refresh: boolean, installedIds: Set<string>): Promise<{ list: MarketPlugin[]; error: string }> {
-  if (!marketCache || refresh) {
-    const r = await runClaude(['plugin', 'list', '--available', '--json'], HOME, 2 * 60_000);
-    const j = lastJsonLine(r.stdout) ?? (() => {
-      try {
-        return JSON.parse(r.stdout);
-      } catch {
-        return null;
-      }
-    })();
-    if (!j || !Array.isArray(j.available)) {
-      return { list: [], error: strip(r.stderr) || strip(r.stdout) || `exit ${r.code}` };
-    }
-    const km = knownMarketplaces();
-    const idx = new Map<string, Map<string, MarketplaceEntry>>();
-    marketCache = j.available.map((a: any): MarketPlugin => {
-      const mkt: string = a.marketplaceName ?? '';
-      if (!idx.has(mkt)) idx.set(mkt, km[mkt] ? marketplaceIndex(mkt, km[mkt]) : new Map());
-      const e = idx.get(mkt)!.get(a.name);
-      const author = typeof e?.author === 'string' ? e.author : e?.author?.name ?? '';
-      return {
-        id: a.pluginId ?? `${a.name}@${mkt}`,
-        name: a.name,
-        marketplace: mkt,
-        description: a.description ?? e?.description ?? '',
-        category: e?.category ?? '',
-        homepage: e?.homepage ?? (typeof e?.source === 'object' ? e.source.url ?? '' : ''),
-        author,
-        installCount: Number(a.installCount) || 0,
-        installed: false,
-      };
-    });
-    marketCache!.sort((x, y) => y.installCount - x.installCount || x.name.localeCompare(y.name));
+const marketCache = new Map<PluginHost, { list: MarketPlugin[]; marketplaces: string[] }>();
+
+const toMarketPlugin = (host: PluginHost, a: any, e: MarketplaceEntry | undefined): MarketPlugin => {
+  const mkt: string = a.marketplaceName ?? '';
+  return {
+    host,
+    id: a.pluginId ?? `${a.name}@${mkt}`,
+    name: a.name,
+    marketplace: mkt,
+    description: a.description ?? e?.description ?? '',
+    category: e?.category ?? '',
+    homepage: e?.homepage ?? (typeof e?.source === 'object' ? e.source.url ?? '' : ''),
+    author: typeof e?.author === 'string' ? e.author : e?.author?.name ?? '',
+    installCount: Number(a.installCount) || 0,
+    installed: false,
+  };
+};
+
+async function loadClaudeMarket(): Promise<{ list: MarketPlugin[]; marketplaces: string[] } | string> {
+  const r = await runCli('claude', ['plugin', 'list', '--available', '--json'], HOME, 2 * 60_000);
+  const j = lastJsonLine(r.stdout) ?? parseJson(r.stdout);
+  if (!j || !Array.isArray(j.available)) return strip(r.stderr) || strip(r.stdout) || `exit ${r.code}`;
+  const km = knownMarketplaces();
+  const idx = new Map<string, Map<string, MarketplaceEntry>>();
+  const list = j.available.map((a: any) => {
+    const mkt: string = a.marketplaceName ?? '';
+    if (!idx.has(mkt)) idx.set(mkt, km[mkt] ? marketplaceIndex(mkt, km[mkt]) : new Map());
+    return toMarketPlugin('claude', a, idx.get(mkt)!.get(a.name));
+  });
+  return { list, marketplaces: Object.keys(km) };
+}
+
+async function loadCodexMarket(): Promise<{ list: MarketPlugin[]; marketplaces: string[] } | string> {
+  // 市场的本地目录：用来补描述 / 分类 / 作者（codex 的列表里没有这些）
+  const ml = await runCli('codex', ['plugin', 'marketplace', 'list', '--json'], HOME, 60_000);
+  const roots = new Map<string, string>();
+  for (const m of parseJson(ml.stdout)?.marketplaces ?? []) if (m?.name) roots.set(m.name, m.root ?? '');
+
+  const r = await runCli('codex', ['plugin', 'list', '--available', '--json'], HOME, 2 * 60_000);
+  const j = parseJson(r.stdout);
+  if (r.code !== 0 || !j) return codexError(r);
+  const idx = new Map<string, Map<string, MarketplaceEntry>>();
+  const seen = new Set<string>();
+  const list: MarketPlugin[] = [];
+  for (const a of [...(j.installed ?? []), ...(j.available ?? [])]) {
+    if (!a?.name) continue;
+    const mkt: string = a.marketplaceName ?? '';
+    if (!idx.has(mkt)) idx.set(mkt, roots.get(mkt) ? marketplaceIndexAt(roots.get(mkt)!) : new Map());
+    const p = toMarketPlugin('codex', a, idx.get(mkt)!.get(a.name));
+    if (seen.has(p.id)) continue;
+    seen.add(p.id);
+    list.push(p);
   }
-  return { list: marketCache!.map((p) => ({ ...p, installed: installedIds.has(p.id) })), error: '' };
+  // 远程市场（如内置的 openai-curated）不在 marketplace list 里，从插件上补
+  const marketplaces = new Set([...roots.keys(), ...list.map((p) => p.marketplace).filter(Boolean)]);
+  return { list, marketplaces: [...marketplaces] };
+}
+
+/** 市场里全部可装的插件（CLI 读本地缓存，一两秒） */
+export async function marketList(host: PluginHost, refresh: boolean, installedIds: Set<string>): Promise<MarketResult> {
+  if (!marketCache.has(host) || refresh) {
+    const res = await (host === 'codex' ? loadCodexMarket() : loadClaudeMarket());
+    if (typeof res === 'string') return { list: [], error: res, marketplaces: [] };
+    res.list.sort((x, y) => y.installCount - x.installCount || x.name.localeCompare(y.name));
+    marketCache.set(host, res);
+  }
+  const c = marketCache.get(host)!;
+  return { list: c.list.map((p) => ({ ...p, installed: installedIds.has(p.id) })), error: '', marketplaces: c.marketplaces };
 }
 
 /**

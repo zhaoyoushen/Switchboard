@@ -257,7 +257,10 @@ code { background: var(--term-bg); padding: 0 4px; border-radius: 4px; }
 .sk-pane[hidden] { display: none; }
 .sk-toolbar { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; font-size: 12px; min-height: 28px; }
 .sk-toolbar select { padding: 3px 6px; max-width: 320px; }
-.sk-toolbar .ctl[hidden] { display: none; }
+.sk-toolbar .ctl[hidden], .sk-toolbar button[hidden] { display: none; }
+.sk-toolbar button { white-space: nowrap; flex: none; }
+.tag.host-claude { color: #d9a06b; border-color: #5a4330; }
+.tag.host-codex { color: #7fb4e6; border-color: #2f4a63; }
 .sk-toolbar .muted { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .sk-toolbar #sk-cli, .sk-toolbar #sk-cli2 { max-width: 380px; }
 .sk-toolbar .chip { display: inline-flex; align-items: center; gap: 4px; padding: 1px 4px 1px 8px; border: 1px solid var(--accent); border-radius: 12px; color: var(--accent); font-size: 11px; }

@@ -127,6 +127,8 @@ export interface SkillInfo {
   dir: string;
   /** source=plugin：所属插件 id（name@marketplace） */
   pluginId?: string;
+  /** source=plugin：插件装在哪个 CLI 下 */
+  pluginHost?: PluginHost;
   /** source=project：项目目录 */
   projectPath?: string;
   /** 在 settings 的 skillOverrides 里被关掉了 */
@@ -140,8 +142,15 @@ export interface SkillInfo {
 
 export type PluginScope = 'user' | 'project' | 'local';
 
+/**
+ * 插件由哪个 CLI 管：`claude plugin …` 还是 `codex plugin …`。
+ * 两边的市场 / 插件格式通用（Codex 能直接读 .claude-plugin/marketplace.json），但各装各的。
+ */
+export type PluginHost = 'claude' | 'codex';
+
 export interface PluginInfo {
-  /** name@marketplace */
+  host: PluginHost;
+  /** name@marketplace（同一个 id 可能在 claude 和 codex 下各装一份） */
   id: string;
   name: string;
   marketplace: string;
@@ -162,6 +171,7 @@ export interface PluginInfo {
 }
 
 export interface MarketPlugin {
+  host: PluginHost;
   id: string;
   name: string;
   marketplace: string;
@@ -175,8 +185,10 @@ export interface MarketPlugin {
 }
 
 export interface SkillsSnapshot {
-  /** 是否找到 claude CLI（没有就只能看不能装） */
+  /** 是否找到 claude CLI（claude 和 codex 都没有就只能看不能装） */
   claudePath: string;
+  /** 是否找到 codex CLI */
+  codexPath: string;
   skills: SkillInfo[];
   plugins: PluginInfo[];
   marketplaces: { name: string; source: string; lastUpdated: string }[];
@@ -186,7 +198,16 @@ export interface SkillsSnapshot {
 
 export type PluginAction = 'install' | 'update' | 'uninstall' | 'enable' | 'disable';
 
+export interface MarketResult {
+  list: MarketPlugin[];
+  error: string;
+  /** 这个 CLI 已配置的市场名 */
+  marketplaces: string[];
+}
+
 export interface PluginActionOptions {
+  /** 默认 claude */
+  host?: PluginHost;
   scope: PluginScope;
   projectPath?: string;
   /** 市场声明了安装命令时，确认后带上其 sha256 重试 */
@@ -224,8 +245,10 @@ export interface SwitchboardApi {
 
   // Skills / 插件
   skillsScan(): Promise<SkillsSnapshot>;
-  skillsMarket(refresh: boolean): Promise<{ list: MarketPlugin[]; error: string }>;
-  skillsMarketUpdate(): Promise<PluginActionResult>;
+  skillsMarket(host: PluginHost, refresh: boolean): Promise<MarketResult>;
+  skillsMarketUpdate(host: PluginHost): Promise<PluginActionResult>;
+  /** 给 Codex 加一个市场源（owner/repo 或 git URL），走 `codex plugin marketplace add` */
+  skillsMarketAdd(source: string): Promise<PluginActionResult>;
   pluginAction(action: PluginAction, id: string, opts: PluginActionOptions): Promise<PluginActionResult>;
   readSkill(file: string): Promise<string>;
   /** 把一个 skill 文件夹复制到 ~/.agents/skills/<name>（Codex 的个人 skill 目录） */

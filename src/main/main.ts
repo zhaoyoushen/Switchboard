@@ -8,8 +8,8 @@ import { SessionManager } from './sessions';
 import { Store } from './store';
 import { ensureWorktree } from './worktree';
 import { dotIcon, DotColor } from './icons';
-import { copyToCodex, marketList, marketplaceUpdate, pluginAction, readSkillFile, scanSkills } from './skills';
-import type { PluginAction, PluginActionOptions } from '../shared/types';
+import { copyToCodex, marketList, marketplaceAdd, marketplaceUpdate, pluginAction, readSkillFile, scanSkills } from './skills';
+import type { PluginAction, PluginActionOptions, PluginHost } from '../shared/types';
 import { detectLang, I18nKey, t, tr } from '../shared/i18n';
 
 /** 当前界面语言的翻译 */
@@ -273,8 +273,13 @@ function registerIpc() {
     return scanSkills(dirs);
   };
   ipcMain.handle('skills:scan', () => scan());
-  ipcMain.handle('skills:market', (_e, refresh: boolean) => marketList(!!refresh, new Set(scan().plugins.map((p) => p.id))));
-  ipcMain.handle('skills:marketUpdate', () => marketplaceUpdate());
+  const hostOf = (h: unknown): PluginHost => (h === 'codex' ? 'codex' : 'claude');
+  ipcMain.handle('skills:market', (_e, host: PluginHost, refresh: boolean) => {
+    const h = hostOf(host);
+    return marketList(h, !!refresh, new Set(scan().plugins.filter((p) => p.host === h).map((p) => p.id)));
+  });
+  ipcMain.handle('skills:marketUpdate', (_e, host: PluginHost) => marketplaceUpdate(hostOf(host)));
+  ipcMain.handle('skills:marketAdd', (_e, source: string) => marketplaceAdd(String(source ?? '')));
   ipcMain.handle('skills:pluginAction', (_e, action: PluginAction, id: string, opts: PluginActionOptions) => pluginAction(action, id, opts));
   ipcMain.handle('skills:read', (_e, file: string) => readSkillFile(file));
   ipcMain.handle('skills:copyToCodex', (_e, file: string) => copyToCodex(file));
