@@ -144,7 +144,8 @@
       <div class="sk-head">
         <h3 data-i18n="skills.title"></h3>
         <div class="seg" id="sk-tabs">
-          <button type="button" data-tab="installed" class="active" data-i18n="skills.tab.installed"></button>
+          <button type="button" data-tab="skills" class="active" data-i18n="skills.tab.skills"></button>
+          <button type="button" data-tab="plugins" data-i18n="skills.tab.plugins"></button>
           <button type="button" data-tab="market" data-i18n="skills.tab.market"></button>
         </div>
         <input id="sk-search" data-i18n-ph="skills.search.ph" autocomplete="off" />
@@ -153,13 +154,34 @@
         <button type="button" id="sk-close" class="icon" data-i18n-title="skills.close">✕</button>
       </div>
 
-      <div id="sk-installed" class="sk-pane">
+      <div id="sk-skills" class="sk-pane">
         <div class="sk-toolbar">
-          <span id="sk-cli" class="muted"></span>
+          <span class="ctl"><span data-i18n="skills.source"></span>
+            <select id="sk-source">
+              <option value="all" data-i18n="skills.source.all"></option>
+              <option value="project" data-i18n="skills.group.project"></option>
+              <option value="user" data-i18n="skills.group.user"></option>
+              <option value="plugin" data-i18n="skills.group.plugin"></option>
+              <option value="synced" data-i18n="skills.group.synced"></option>
+              <option value="codex" data-i18n="skills.group.codex"></option>
+            </select>
+          </span>
+          <span class="chip" id="sk-plugin-filter" hidden><span id="sk-plugin-filter-text"></span><button type="button" id="sk-plugin-filter-clear" data-i18n-title="skills.filter.clear">✕</button></span>
           <span class="spacer"></span>
+          <span id="sk-cli" class="muted"></span>
           <button type="button" id="sk-add-project" data-i18n="skills.addProject" data-i18n-title="skills.addProject.title"></button>
         </div>
         <div id="sk-list" class="sk-list"></div>
+      </div>
+
+      <div id="sk-plugins" class="sk-pane" hidden>
+        <div class="sk-toolbar">
+          <span id="sk-plugin-count" class="muted"></span>
+          <span class="spacer"></span>
+          <span id="sk-cli2" class="muted"></span>
+          <button type="button" id="sk-go-market" data-i18n="skills.plugins.goMarket"></button>
+        </div>
+        <div id="sk-plugin-list" class="sk-list"></div>
       </div>
 
       <div id="sk-market" class="sk-pane" hidden>
