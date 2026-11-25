@@ -1,0 +1,88 @@
+import { app } from 'electron';
+import path from 'node:path';
+import { localeForSystem, pickLocale, translate, type TextKey, type Vars } from '../common/locale';
+import { agentSpec, orphanSpec } from './agents/catalog';
+import { HookReceiver } from './hooks/receiver';
+import { wireIpc } from './ipc';
+import { Shell } from './shell';
+import { Vault } from './state';
+import { SessionHub } from './terminal/hub';
+
+app.setAppUserModelId('com.yzhao.switchboard');
+
+// SWB_USER_DATA points the app at another data folder, so it can be tried out without touching real sessions.
+if (process.env.SWB_USER_DATA) app.setPath('userData', process.env.SWB_USER_DATA);
+
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+  process.exit(0);
+}
+
+const dataFolder = app.getPath('userData');
+
+// Earlier versions kept their state in state.json — first under the app's old name, "Claude Hub".
+const vault = new Vault(dataFolder, [
+  path.join(dataFolder, 'state.json'),
+  path.join(app.getPath('appData'), 'Claude Hub', 'state.json'),
+]);
+
+const locale = () => pickLocale(vault.prefs.locale);
+const say = (key: TextKey, vars?: Vars) => translate(locale(), key, vars);
+
+const shell = new Shell({
+  locale,
+  say,
+  alertsOn: () => vault.prefs.alerts,
+  sessions: () => hub.views(),
+});
+
+const hooks = new HookReceiver(path.join(dataFolder, 'hooks'), (sessionId, event) => hub.hookEvent(sessionId, event));
+
+const hub: SessionHub = new SessionHub(
+  {
+    vault,
+    hooks,
+    locale,
+    say,
+    specFor: (id) => agentSpec(vault.prefs, id) ?? orphanSpec(id, say('session.unknownAgent', { id })),
+  },
+  {
+    output: (id, data) => shell.push('session.output', id, data),
+    changed: (view) => {
+      shell.push('session.changed', view);
+      shell.refreshSummary();
+    },
+    phaseMoved: (view, previous) => shell.announce(view, previous),
+    gone: (id) => {
+      shell.push('session.gone', id);
+      shell.refreshSummary();
+    },
+  },
+);
+
+app.on('second-instance', () => shell.reveal());
+app.on('window-all-closed', () => app.quit());
+app.on('before-quit', () => shell.allowClose());
+app.on('will-quit', () => {
+  hub.haltAll();
+  hooks.close();
+  vault.writeNow();
+  shell.dispose();
+});
+
+async function main() {
+  await app.whenReady();
+
+  // First launch (or a language this build does not know): follow the system language.
+  if (pickLocale(vault.prefs.locale) !== vault.prefs.locale) {
+    vault.patchPrefs({ locale: localeForSystem(app.getLocale()) });
+  }
+
+  await hooks.listen();
+  wireIpc({ vault, hub, shell, locale, say });
+  shell.open();
+  hub.reopenSaved();
+  shell.refreshSummary();
+}
+
+void main();

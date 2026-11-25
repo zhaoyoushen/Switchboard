@@ -1,0 +1,283 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:" />
+    <title>Switchboard</title>
+    <link rel="stylesheet" href="xterm.css" />
+    <link rel="stylesheet" href="theme.css" />
+  </head>
+  <body>
+    <!--
+      No wording lives in this file. Elements name a text key instead:
+        data-t       → text          data-t-rich → text with a little markup
+        data-t-tip   → tooltip       data-t-hint → placeholder
+    -->
+    <aside id="rail">
+      <div class="brand"><i class="brand-mark"></i>Switchboard <span class="brand-sub" data-t="app.tagline"></span></div>
+      <button id="new-session" class="accent" data-t="toolbar.create" data-t-tip="toolbar.createTip"></button>
+
+      <!-- the counters double as the status filter -->
+      <div id="tally">
+        <button class="tally-item" data-phase="blocked" data-t-tip="toolbar.tallyBlocked"><i class="lamp blocked"></i><b>0</b></button>
+        <button class="tally-item" data-phase="working" data-t-tip="toolbar.tallyWorking"><i class="lamp working"></i><b>0</b></button>
+        <button class="tally-item" data-phase="finished" data-t-tip="toolbar.tallyFinished"><i class="lamp finished"></i><b>0</b></button>
+        <button class="tally-item" data-phase="ended" data-t-tip="toolbar.tallyEnded"><i class="lamp ended"></i><b>0</b></button>
+      </div>
+
+      <ul id="roster"></ul>
+
+      <nav id="rail-menu">
+        <button id="open-ext" data-t="ext.button" data-t-tip="ext.buttonTip"></button>
+        <button id="open-agents" data-t-tip="toolbar.agentsTip">🤖 Agents</button>
+        <button id="open-settings" data-t="toolbar.settings"></button>
+        <button id="open-help" data-t-tip="toolbar.helpTip">⌨ <span data-t="help.heading"></span></button>
+      </nav>
+    </aside>
+
+    <div id="stage">
+      <header id="bar">
+        <div class="toggle-group" id="view-switch" data-t-tip="toolbar.viewTip">
+          <button data-view="rows" data-t="toolbar.viewRows"></button>
+          <button data-view="matrix" data-t="toolbar.viewMatrix"></button>
+          <button data-view="fit" data-t="toolbar.viewFit"></button>
+        </div>
+
+        <span class="field" id="matrix-box" data-t-tip="toolbar.matrixTip">
+          <input type="number" id="matrix-cols" class="tiny" min="1" max="10" data-t-tip="toolbar.matrixCols" />
+          ×
+          <input type="number" id="matrix-rows" class="tiny" min="1" max="10" data-t-tip="toolbar.matrixRows" />
+          <select id="matrix-presets"></select>
+        </span>
+
+        <label class="field" id="row-height-box" data-t-tip="toolbar.rowHeightTip">
+          <span data-t="toolbar.rowHeight"></span>
+          <input type="range" id="row-height" min="260" max="1000" step="20" />
+        </label>
+
+        <div class="grow"></div>
+        <span class="faint" id="filter-note" hidden></span>
+        <button id="unzoom" class="accent" hidden data-t="toolbar.unzoom"></button>
+      </header>
+
+      <main id="board" class="view-rows"></main>
+
+      <div id="blank" hidden>
+        <div>
+          <h2 data-t="blank.heading"></h2>
+          <p data-t-rich="blank.bodyRich"></p>
+        </div>
+      </div>
+    </div>
+
+    <!-- Settings -->
+    <dialog id="settings-dlg">
+      <h3 data-t="toolbar.settingsHeading"></h3>
+      <label><span data-t="toolbar.fontTip"></span><input type="number" id="font-px" min="8" max="24" /></label>
+      <label><span data-t="toolbar.localeTip"></span><select id="locale"></select></label>
+      <label class="check"><input type="checkbox" id="raise-blocked" /><span data-t="toolbar.raiseTip"></span></label>
+      <label class="check"><input type="checkbox" id="alerts" /><span data-t="toolbar.alertsTip"></span></label>
+      <form method="dialog" class="buttons"><button class="accent" data-t="ext.close"></button></form>
+    </dialog>
+
+    <!-- New session -->
+    <dialog id="launch-dlg">
+      <form method="dialog" id="launch-form">
+        <h3 data-t="launch.heading"></h3>
+        <label>
+          <span data-t="launch.agent"></span>
+          <div class="inline">
+            <select id="launch-agent"></select>
+            <button type="button" id="launch-manage" data-t-tip="launch.manage">⚙</button>
+          </div>
+          <small id="launch-agent-info"></small>
+        </label>
+        <label>
+          <span data-t="launch.title"></span>
+          <input id="launch-title" data-t-hint="launch.titleHint" autocomplete="off" />
+        </label>
+        <label>
+          <span data-t="launch.dir"></span>
+          <div class="inline">
+            <input id="launch-dir" placeholder="C:\path\to\repo" autocomplete="off" />
+            <button type="button" id="launch-browse" data-t="launch.browse"></button>
+          </div>
+        </label>
+        <label class="check"><input type="checkbox" id="launch-worktree" /><span data-t-rich="launch.worktreeRich"></span></label>
+        <label>
+          <span data-t-rich="launch.extraRich"></span>
+          <input id="launch-extra" autocomplete="off" />
+        </label>
+        <p class="problem" id="launch-problem"></p>
+        <div class="buttons">
+          <button type="button" id="launch-cancel" data-t="launch.cancel"></button>
+          <button type="submit" class="accent" id="launch-go" data-t="launch.go"></button>
+        </div>
+      </form>
+    </dialog>
+
+    <!-- Agent definitions -->
+    <dialog id="agents-dlg">
+      <h3>Agents</h3>
+      <div class="split">
+        <aside>
+          <ul id="agent-list"></ul>
+          <button type="button" id="agent-add" data-t="agents.add"></button>
+        </aside>
+        <form id="agent-form">
+          <p id="agent-state" class="state-line"></p>
+          <div class="pair">
+            <label><span data-t="agents.label"></span><input id="agent-label" autocomplete="off" /></label>
+            <label class="short"><span data-t="agents.tag"></span><input id="agent-tag" maxlength="3" autocomplete="off" /></label>
+          </div>
+          <label><span data-t-rich="agents.exeRich"></span><input id="agent-exe" autocomplete="off" /></label>
+          <label><span data-t="agents.baseArgs"></span><input id="agent-args" autocomplete="off" /></label>
+          <label>
+            <span data-t="agents.detector"></span>
+            <select id="agent-detector" disabled>
+              <option value="hooks" data-t="detectorName.hooks"></option>
+              <option value="codex" data-t="detectorName.codex"></option>
+              <option value="heuristic" data-t="detectorName.heuristic"></option>
+            </select>
+          </label>
+          <div id="agent-guessing">
+            <label><span data-t="agents.pattern"></span><input id="agent-pattern" autocomplete="off" /></label>
+            <label><span data-t="agents.settle"></span><input id="agent-settle" type="number" min="500" step="500" /></label>
+          </div>
+          <p class="problem" id="agent-problem"></p>
+          <div class="buttons">
+            <button type="button" id="agent-remove" data-t="agents.remove"></button>
+            <button type="button" id="agent-restore" data-t="agents.restore"></button>
+            <span class="grow"></span>
+            <button type="button" id="agent-close" data-t="agents.close"></button>
+            <button type="submit" class="accent" data-t="agents.save"></button>
+          </div>
+        </form>
+      </div>
+    </dialog>
+
+    <!-- Skills & plugins -->
+    <dialog id="ext-dlg">
+      <div class="ext-top">
+        <h3 data-t="ext.heading"></h3>
+        <div class="toggle-group" id="ext-tabs">
+          <button type="button" data-tab="skills" data-t="ext.tab.skills"></button>
+          <button type="button" data-tab="plugins" data-t="ext.tab.plugins"></button>
+          <button type="button" data-tab="market" data-t="ext.tab.market"></button>
+        </div>
+        <input id="ext-search" data-t-hint="ext.searchHint" autocomplete="off" />
+        <span class="grow"></span>
+        <button type="button" id="ext-rescan" data-t="ext.rescan"></button>
+        <button type="button" id="ext-close" class="square" data-t-tip="ext.close">✕</button>
+      </div>
+
+      <section class="ext-page" data-page="skills">
+        <div class="ext-tools">
+          <span class="field">
+            <span data-t="ext.origin"></span>
+            <select id="skill-origin">
+              <option value="any" data-t="ext.any"></option>
+              <option value="project" data-t="ext.group.project"></option>
+              <option value="personal" data-t="ext.group.personal"></option>
+              <option value="plugin" data-t="ext.group.plugin"></option>
+              <option value="cloud" data-t="ext.group.cloud"></option>
+              <option value="codex" data-t="ext.group.codex"></option>
+            </select>
+          </span>
+          <span class="pill" id="skill-chip" hidden><span id="skill-chip-text"></span><button type="button" id="skill-chip-clear" data-t-tip="ext.clearChip">✕</button></span>
+          <span class="grow"></span>
+          <span class="faint cli-line"></span>
+          <button type="button" id="skill-add-project" data-t="ext.addProject" data-t-tip="ext.addProjectTip"></button>
+        </div>
+        <div class="ext-rows" id="skill-rows"></div>
+      </section>
+
+      <section class="ext-page" data-page="plugins" hidden>
+        <div class="ext-tools">
+          <span class="field">
+            <span data-t="ext.reach"></span>
+            <select id="plugin-reach">
+              <option value="any" data-t="ext.any"></option>
+              <option value="user" data-t="ext.reachShort.user"></option>
+              <option value="project" data-t="ext.reachShort.project"></option>
+              <option value="local" data-t="ext.reachShort.local"></option>
+            </select>
+          </span>
+          <span class="faint" id="plugin-tally"></span>
+          <span class="grow"></span>
+          <span class="faint cli-line"></span>
+          <button type="button" id="plugin-to-market" data-t="ext.toMarket"></button>
+        </div>
+        <div class="ext-rows" id="plugin-rows"></div>
+      </section>
+
+      <section class="ext-page" data-page="market" hidden>
+        <div class="ext-tools">
+          <span class="field">
+            <span data-t="ext.cli"></span>
+            <select id="market-cli" data-t-tip="ext.cliTip">
+              <option value="claude">Claude Code</option>
+              <option value="codex">Codex</option>
+            </select>
+          </span>
+          <span class="field" id="market-reach-box">
+            <span data-t="ext.installTo"></span>
+            <select id="market-reach">
+              <option value="user" data-t="ext.reachLong.user"></option>
+              <option value="project" data-t="ext.reachLong.project"></option>
+              <option value="local" data-t="ext.reachLong.local"></option>
+            </select>
+          </span>
+          <span class="field" id="market-project-box" hidden><span data-t="ext.project"></span><select id="market-project"></select></span>
+          <button type="button" id="market-add-official" hidden data-t="ext.addOfficial" data-t-tip="ext.addOfficialTip"></button>
+          <span class="grow"></span>
+          <span class="faint" id="market-range"></span>
+          <span class="pager" id="market-pager" hidden>
+            <button type="button" id="market-prev" data-t-tip="ext.prev">‹</button>
+            <span class="faint" id="market-page"></span>
+            <button type="button" id="market-next" data-t-tip="ext.next">›</button>
+          </span>
+          <button type="button" id="market-sync" data-t="ext.syncMarkets" data-t-tip="ext.syncMarketsTip"></button>
+        </div>
+        <div class="ext-rows" id="market-rows"></div>
+      </section>
+
+      <div class="ext-bottom">
+        <span id="ext-status"></span>
+        <span class="grow"></span>
+        <span id="ext-reboot" hidden><span id="ext-reboot-text"></span><button type="button" id="ext-reboot-all" data-t="ext.rebootAll"></button></span>
+      </div>
+    </dialog>
+
+    <!-- SKILL.md viewer -->
+    <dialog id="doc-dlg">
+      <h3 id="doc-name"></h3>
+      <p class="faint" id="doc-path"></p>
+      <pre id="doc-text"></pre>
+      <div class="buttons">
+        <button type="button" id="doc-folder" data-t="ext.folder"></button>
+        <button type="button" class="accent" id="doc-close" data-t="ext.close"></button>
+      </div>
+    </dialog>
+
+    <!-- Shortcuts -->
+    <dialog id="help-dlg">
+      <h3 data-t="help.heading"></h3>
+      <table>
+        <tr><td><kbd>Alt</kbd>+<kbd>N</kbd></td><td data-t="help.create"></td></tr>
+        <tr><td><kbd>Alt</kbd>+<kbd>1</kbd>…<kbd>9</kbd></td><td data-t="help.jump"></td></tr>
+        <tr><td><kbd>Alt</kbd>+<kbd>Y</kbd></td><td data-t="help.nextBlocked"></td></tr>
+        <tr><td><kbd>Alt</kbd>+<kbd>M</kbd></td><td data-t="help.zoom"></td></tr>
+        <tr><td><kbd>Alt</kbd>+<kbd>L</kbd></td><td data-t="help.view"></td></tr>
+        <tr><td data-t-rich="help.wheelKeyRich"></td><td data-t="help.wheel"></td></tr>
+        <tr><td data-t="help.dragKey"></td><td data-t="help.drag"></td></tr>
+        <tr><td data-t="help.lampKey"></td><td data-t="help.lamp"></td></tr>
+        <tr><td><kbd>F12</kbd></td><td data-t="help.devtools"></td></tr>
+      </table>
+      <p class="faint" data-t="help.legend"></p>
+      <form method="dialog" class="buttons"><button class="accent" data-t="help.ok"></button></form>
+    </dialog>
+
+    <script src="main.js"></script>
+  </body>
+</html>

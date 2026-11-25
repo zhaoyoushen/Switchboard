@@ -1,0 +1,191 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { DEFAULT_PREFS, type AgentSpec, type AgentTweak, type DetectorKind, type Prefs, type ViewMode } from '../common/model';
+
+/** What is remembered about a session between runs. */
+export interface SavedSession {
+  id: string;
+  agent: string;
+  title: string;
+  dir: string;
+  resumeToken: string;
+  /** Free-form notes owned by the status tracker (e.g. Claude's transcript path). */
+  memo: Record<string, string>;
+  born: number;
+  extraArgs: string;
+}
+
+const SCHEMA = 2;
+const FILE_NAME = 'switchboard.json';
+const WRITE_DELAY_MS = 250;
+
+interface Disk {
+  schema: number;
+  prefs: Prefs;
+  sessions: SavedSession[];
+}
+
+function readJson(file: string): any {
+  try {
+    return JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch {
+    return undefined;
+  }
+}
+
+const text = (value: unknown, fallback = '') => (typeof value === 'string' ? value : fallback);
+
+/**
+ * Preferences and the session list, kept in one JSON file inside the user-data folder.
+ * Changes are written a moment later, in one go, through a temp file.
+ */
+export class Vault {
+  private current: Prefs = structuredClone(DEFAULT_PREFS);
+  private roster: SavedSession[] = [];
+  private timer: NodeJS.Timeout | null = null;
+  private readonly file: string;
+
+  /** @param olderFiles state files of earlier versions, tried in order when no current file exists */
+  constructor(folder: string, olderFiles: string[] = []) {
+    fs.mkdirSync(folder, { recursive: true });
+    this.file = path.join(folder, FILE_NAME);
+
+    const found = readJson(this.file);
+    if (found?.schema === SCHEMA) {
+      this.adopt(found.prefs, found.sessions);
+      return;
+    }
+    for (const candidate of olderFiles) {
+      const old = readJson(candidate);
+      if (!old) continue;
+      const converted = convertV1(old);
+      this.adopt(converted.prefs, converted.sessions);
+      this.writeNow();
+      break;
+    }
+  }
+
+  get prefs(): Prefs {
+    return this.current;
+  }
+
+  get sessions(): readonly SavedSession[] {
+    return this.roster;
+  }
+
+  patchPrefs(patch: Partial<Prefs>): Prefs {
+    this.current = { ...this.current, ...patch };
+    this.touch();
+    return this.current;
+  }
+
+  putSession(entry: SavedSession) {
+    const at = this.roster.findIndex((s) => s.id === entry.id);
+    if (at < 0) this.roster.push(entry);
+    else this.roster[at] = entry;
+    this.touch();
+  }
+
+  dropSession(id: string) {
+    const before = this.roster.length;
+    this.roster = this.roster.filter((s) => s.id !== id);
+    if (this.roster.length !== before) this.touch();
+  }
+
+  /** Write immediately (used on quit). */
+  writeNow() {
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = null;
+    const disk: Disk = { schema: SCHEMA, prefs: this.current, sessions: this.roster };
+    const scratch = `${this.file}.part`;
+    fs.writeFileSync(scratch, JSON.stringify(disk, null, 2));
+    fs.renameSync(scratch, this.file);
+  }
+
+  private touch() {
+    this.timer ??= setTimeout(() => {
+      this.timer = null;
+      try {
+        this.writeNow();
+      } catch (err) {
+        console.error('[vault] could not save', err);
+      }
+    }, WRITE_DELAY_MS);
+  }
+
+  private adopt(prefs: Partial<Prefs> | undefined, sessions: unknown) {
+    this.current = {
+      ...structuredClone(DEFAULT_PREFS),
+      ...(prefs ?? {}),
+      matrix: { ...DEFAULT_PREFS.matrix, ...(prefs?.matrix ?? {}) },
+    };
+    this.roster = Array.isArray(sessions) ? sessions.filter((s) => s && typeof s.id === 'string') : [];
+  }
+}
+
+// ── Import of the 0.1 / 0.2 state file (state.json) ─────────────────────────
+
+const VIEW_V1: Record<string, ViewMode> = { list: 'rows', grid: 'matrix', grid2: 'matrix', gridAuto: 'fit' };
+const DETECTOR_V1: Record<string, DetectorKind> = { 'claude-hooks': 'hooks', codex: 'codex', generic: 'heuristic' };
+
+function tweakV1(raw: any): AgentTweak {
+  const tweak: AgentTweak = {};
+  if (typeof raw?.command === 'string') tweak.exe = raw.command;
+  if (typeof raw?.args === 'string') tweak.baseArgs = raw.args;
+  if (typeof raw?.waitingRegex === 'string') tweak.promptPattern = raw.waitingRegex;
+  if (typeof raw?.quietMs === 'number') tweak.settleMs = raw.quietMs;
+  return tweak;
+}
+
+function agentV1(raw: any): AgentSpec {
+  return {
+    id: text(raw.id),
+    label: text(raw.name),
+    tag: text(raw.badge),
+    tint: text(raw.color, '#8b929e'),
+    exe: text(raw.command),
+    baseArgs: text(raw.args),
+    detector: DETECTOR_V1[raw.adapter] ?? 'heuristic',
+    promptPattern: text(raw.waitingRegex),
+    settleMs: Number(raw.quietMs) || 3000,
+    stock: false,
+  };
+}
+
+function sessionV1(raw: any): SavedSession {
+  const transcript = text(raw.meta?.transcriptPath) || text(raw.transcriptPath);
+  return {
+    id: text(raw.id),
+    agent: text(raw.agentId, 'claude'),
+    title: text(raw.name),
+    dir: text(raw.cwd),
+    resumeToken: text(raw.agentSessionId) || text(raw.claudeSessionId),
+    memo: transcript ? { transcript } : {},
+    born: Number(raw.createdAt) || Date.now(),
+    extraArgs: text(raw.extraArgs),
+  };
+}
+
+function convertV1(raw: any): { prefs: Partial<Prefs>; sessions: SavedSession[] } {
+  const old = raw?.settings ?? {};
+  const prefs: Partial<Prefs> = {};
+  if (old.language === 'zh' || old.language === 'en') prefs.locale = old.language;
+  if (typeof old.lastCwd === 'string') prefs.recentDir = old.lastCwd;
+  if (typeof old.lastAgentId === 'string') prefs.recentAgent = old.lastAgentId;
+  if (VIEW_V1[old.layout]) prefs.view = VIEW_V1[old.layout];
+  if (typeof old.cardHeight === 'number') prefs.rowHeight = old.cardHeight;
+  if (typeof old.pinWaiting === 'boolean') prefs.raiseBlocked = old.pinWaiting;
+  if (typeof old.notify === 'boolean') prefs.alerts = old.notify;
+  if (typeof old.fontSize === 'number') prefs.termFontPx = old.fontSize;
+  if (typeof old.gridCols === 'number' || typeof old.gridRows === 'number') {
+    prefs.matrix = { cols: Number(old.gridCols) || 2, rows: Number(old.gridRows) || 2 };
+  }
+  if (Array.isArray(old.customAgents)) prefs.userAgents = old.customAgents.filter((a: any) => a?.id).map(agentV1);
+  if (old.agentOverrides && typeof old.agentOverrides === 'object') {
+    prefs.stockTweaks = Object.fromEntries(Object.entries(old.agentOverrides).map(([id, t]) => [id, tweakV1(t)]));
+  }
+  if (Array.isArray(old.skillProjects)) prefs.extraProjects = old.skillProjects.filter((p: unknown) => typeof p === 'string');
+
+  const sessions = Array.isArray(raw?.sessions) ? raw.sessions.filter((s: any) => s?.id).map(sessionV1) : [];
+  return { prefs, sessions };
+}

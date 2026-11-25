@@ -22,6 +22,7 @@
 ## 功能
 
 - **多会话**：同一个项目开多个 ticket 并行跑，每个会话可选不同的工作目录和 agent。
+- **会话栏**：左侧列出所有会话的状态、耗时和最新提示，待处理的排在最前，点一下跳到对应卡片；上方的四个计数器点一下就按状态筛选。
 - **布局**：
   - 列表：单列，鼠标滚轮上下翻。
   - 网格：自定义 列 × 行（1–10），内置预设 2×2、3×3、4×4、8×8、竖屏 1×3 / 2×4、超宽屏 4×2 / 6×3。
@@ -116,6 +117,7 @@ Each session is a card with a real embedded terminal (ConPTY + xterm.js). Colors
 ## Features
 
 - **Many sessions**: run several tickets of the same project in parallel; each session can use its own directory and agent.
+- **Session rail**: the left side lists every session with its status, elapsed time and latest note, waiting ones first; click one to jump to its card. The four counters above it filter by status.
 - **Layouts**:
   - List: a single column you scroll with the mouse wheel.
   - Grid: custom columns × rows (1–10). Presets: 2×2, 3×3, 4×4, 8×8, portrait 1×3 / 2×4, ultrawide 4×2 / 6×3.

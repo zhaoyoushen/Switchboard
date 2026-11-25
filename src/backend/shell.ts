@@ -1,0 +1,191 @@
+import { BrowserWindow, dialog, Menu, Notification, shell as osShell, Tray } from 'electron';
+import path from 'node:path';
+import type { Feeds } from '../common/ipc';
+import { renderNote, type Locale, type TextKey, type Vars } from '../common/locale';
+import { isBusy, isCalm, type Phase, type SessionView } from '../common/model';
+import { disc, type Hue } from './trayIcon';
+
+const APP_NAME = 'Switchboard';
+
+export interface ShellServices {
+  locale(): Locale;
+  say(key: TextKey, vars?: Vars): string;
+  alertsOn(): boolean;
+  sessions(): SessionView[];
+}
+
+/** The most pressing phase decides the colour: yellow beats red beats green. */
+function summaryHue(views: SessionView[]): Hue {
+  const has = (phase: Phase) => views.some((v) => v.phase === phase);
+  if (has('blocked')) return 'yellow';
+  if (has('working')) return 'red';
+  return views.some((v) => v.phase !== 'ended') ? 'green' : 'grey';
+}
+
+/** The window, the tray icon and everything else the operating system shows on Switchboard's behalf. */
+export class Shell {
+  private window: BrowserWindow | null = null;
+  private tray: Tray | null = null;
+  private leaving = false;
+
+  constructor(private readonly services: ShellServices) {}
+
+  open() {
+    this.openWindow();
+    this.tray = new Tray(disc('grey', 16));
+    this.tray.setToolTip(APP_NAME);
+    this.tray.on('click', () => this.reveal());
+    this.relabelTray();
+  }
+
+  get browserWindow() {
+    return this.window;
+  }
+
+  /** The app is quitting for sure: skip the "sessions are still busy" question. */
+  allowClose() {
+    this.leaving = true;
+  }
+
+  dispose() {
+    this.tray?.destroy();
+    this.tray = null;
+  }
+
+  push<K extends keyof Feeds>(name: K, ...args: Parameters<Feeds[K]>) {
+    const window = this.window;
+    if (window && !window.isDestroyed()) window.webContents.send(name, ...args);
+  }
+
+  reveal() {
+    const window = this.window;
+    if (!window) return;
+    if (window.isMinimized()) window.restore();
+    window.show();
+    window.focus();
+  }
+
+  /** Tray menu labels follow the UI language. */
+  relabelTray() {
+    const { say } = this.services;
+    this.tray?.setContextMenu(
+      Menu.buildFromTemplate([
+        { label: say('shell.trayShow'), click: () => this.reveal() },
+        { type: 'separator' },
+        { label: say('shell.trayQuit'), click: () => this.window?.close() },
+      ]),
+    );
+  }
+
+  /** Tray icon, taskbar overlay and window title summarise all sessions. */
+  refreshSummary() {
+    const views = this.services.sessions();
+    const count = { blocked: 0, working: 0, calm: 0 };
+    for (const view of views) {
+      if (view.phase === 'blocked') count.blocked++;
+      else if (view.phase === 'working') count.working++;
+      else if (isCalm(view.phase)) count.calm++;
+    }
+    const hue = summaryHue(views);
+    const tip = `${APP_NAME} — 🟡 ${count.blocked}  🔴 ${count.working}  🟢 ${count.calm}`;
+
+    this.tray?.setImage(disc(hue, 16));
+    this.tray?.setToolTip(tip);
+    const window = this.window;
+    if (!window || window.isDestroyed()) return;
+    window.setOverlayIcon(hue === 'grey' ? null : disc(hue, 16), tip);
+    window.setTitle(count.blocked ? this.services.say('app.blockedTitle', { n: count.blocked }) : APP_NAME);
+  }
+
+  /** Tell the user, when they are looking elsewhere, that a session needs them or has finished. */
+  announce(view: SessionView, previous: Phase) {
+    if (!this.services.alertsOn() || !Notification.isSupported()) return;
+    const window = this.window;
+    if (window?.isVisible() && window.isFocused()) return;
+
+    const { say } = this.services;
+    const noteText = renderNote(this.services.locale(), view.note);
+    let title: string;
+    let body: string;
+    let hue: Hue;
+    if (view.phase === 'blocked') {
+      title = say('shell.blockedTitle', { name: view.title });
+      body = noteText || say('shell.blockedBody');
+      hue = 'yellow';
+      window?.flashFrame(true);
+    } else if (view.phase === 'finished' && previous === 'working') {
+      title = say('shell.finishedTitle', { name: view.title });
+      body = (view.note?.kind === 'prompt' ? view.note.text : noteText) || say('shell.finishedBody');
+      hue = 'green';
+    } else {
+      return;
+    }
+
+    const toast = new Notification({ title, body, icon: disc(hue, 64) });
+    toast.on('click', () => {
+      this.reveal();
+      this.push('session.spotlight', view.id);
+    });
+    toast.show();
+  }
+
+  private openWindow() {
+    const window = new BrowserWindow({
+      width: 1400,
+      height: 920,
+      minWidth: 640,
+      minHeight: 400,
+      title: APP_NAME,
+      backgroundColor: '#14161a',
+      icon: disc('brand', 64),
+      webPreferences: {
+        preload: path.join(__dirname, 'preload.js'),
+        contextIsolation: true,
+        nodeIntegration: false,
+      },
+    });
+    this.window = window;
+    Menu.setApplicationMenu(null);
+    void window.loadFile(path.join(__dirname, 'ui', 'index.html'));
+
+    // Links (terminal output, plugin homepages) open in the real browser, never inside the app.
+    window.webContents.setWindowOpenHandler(({ url }) => {
+      if (/^https?:\/\//i.test(url)) void osShell.openExternal(url);
+      return { action: 'deny' };
+    });
+
+    // With the menu removed, the developer shortcuts are wired by hand.
+    window.webContents.on('before-input-event', (event, input) => {
+      if (input.type !== 'keyDown') return;
+      if (input.key === 'F12') window.webContents.toggleDevTools();
+      else if (input.key === 'F5' && input.control) window.webContents.reload();
+      else return;
+      event.preventDefault();
+    });
+
+    window.on('focus', () => window.flashFrame(false));
+    window.on('close', (event) => {
+      if (this.leaving || this.confirmLeaving(window)) this.leaving = true;
+      else event.preventDefault();
+    });
+    window.on('closed', () => {
+      this.window = null;
+    });
+  }
+
+  private confirmLeaving(window: BrowserWindow): boolean {
+    const busy = this.services.sessions().filter((view) => isBusy(view.phase)).length;
+    if (!busy) return true;
+    const { say } = this.services;
+    const choice = dialog.showMessageBoxSync(window, {
+      type: 'warning',
+      title: APP_NAME,
+      message: say('shell.quitQuestion', { n: busy }),
+      detail: say('shell.quitDetail'),
+      buttons: [say('shell.quit'), say('shell.cancel')],
+      defaultId: 1,
+      cancelId: 1,
+    });
+    return choice === 0;
+  }
+}

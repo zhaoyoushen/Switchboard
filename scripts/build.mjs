@@ -1,46 +1,33 @@
-// esbuild 构建：main/preload → cjs，renderer → iife，并复制静态文件
-import { build, context } from 'esbuild';
-import { cpSync, mkdirSync } from 'node:fs';
+// Bundles the three programs that make up the app and copies the page's static files.
+//
+//   dist/backend.js   Electron main process   (Node, CommonJS)
+//   dist/preload.js   bridge into the page    (Node, CommonJS)
+//   dist/ui/main.js   the page itself         (browser, IIFE)
+//
+// `node scripts/build.mjs --watch` keeps rebuilding the bundles on change.
+import * as esbuild from 'esbuild';
+import { copyFileSync, mkdirSync, rmSync } from 'node:fs';
+import { basename, join } from 'node:path';
 
-const watch = process.argv.includes('--watch');
-const common = { bundle: true, sourcemap: true, logLevel: 'info', target: 'es2022' };
+const OUT = 'dist';
+const UI_OUT = join(OUT, 'ui');
 
-const configs = [
-  {
-    ...common,
-    entryPoints: ['src/main/main.ts'],
-    outfile: 'dist/main.js',
-    platform: 'node',
-    format: 'cjs',
-    external: ['electron', 'node-pty'],
-  },
-  {
-    ...common,
-    entryPoints: ['src/preload/preload.ts'],
-    outfile: 'dist/preload.js',
-    platform: 'node',
-    format: 'cjs',
-    external: ['electron'],
-  },
-  {
-    ...common,
-    entryPoints: ['src/renderer/app.ts'],
-    outfile: 'dist/renderer/app.js',
-    platform: 'browser',
-    format: 'iife',
-  },
-];
+const node = { platform: 'node', format: 'cjs' };
+const bundles = [
+  { entryPoints: ['src/backend/index.ts'], outfile: join(OUT, 'backend.js'), ...node, external: ['electron', 'node-pty'] },
+  { entryPoints: ['src/bridge/preload.ts'], outfile: join(OUT, 'preload.js'), ...node, external: ['electron'] },
+  { entryPoints: ['src/ui/main.ts'], outfile: join(UI_OUT, 'main.js'), platform: 'browser', format: 'iife' },
+].map((bundle) => ({ bundle: true, target: 'es2022', sourcemap: true, logLevel: 'info', ...bundle }));
 
-function copyStatic() {
-  mkdirSync('dist/renderer', { recursive: true });
-  cpSync('src/renderer/index.html', 'dist/renderer/index.html');
-  cpSync('src/renderer/styles.css', 'dist/renderer/styles.css');
-  cpSync('node_modules/@xterm/xterm/css/xterm.css', 'dist/renderer/xterm.css');
-}
+const statics = ['src/ui/index.html', 'src/ui/theme.css', 'node_modules/@xterm/xterm/css/xterm.css'];
 
-copyStatic();
-if (watch) {
-  for (const c of configs) await (await context(c)).watch();
+rmSync(OUT, { recursive: true, force: true }); // never ship leftovers of an earlier build
+mkdirSync(UI_OUT, { recursive: true });
+for (const file of statics) copyFileSync(file, join(UI_OUT, basename(file)));
+
+if (process.argv.includes('--watch')) {
+  const contexts = await Promise.all(bundles.map((options) => esbuild.context(options)));
+  await Promise.all(contexts.map((context) => context.watch()));
 } else {
-  await Promise.all(configs.map((c) => build(c)));
+  await Promise.all(bundles.map((options) => esbuild.build(options)));
 }
