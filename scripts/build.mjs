@@ -24,6 +24,7 @@ const statics = ['src/ui/index.html', 'src/ui/theme.css', 'node_modules/@xterm/x
 rmSync(OUT, { recursive: true, force: true }); // never ship leftovers of an earlier build
 mkdirSync(UI_OUT, { recursive: true });
 for (const file of statics) copyFileSync(file, join(UI_OUT, basename(file)));
+copyFileSync('build/icon.ico', join(OUT, 'icon.ico')); // window / taskbar icon
 
 if (process.argv.includes('--watch')) {
   const contexts = await Promise.all(bundles.map((options) => esbuild.context(options)));
