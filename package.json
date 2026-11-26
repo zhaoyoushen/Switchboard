@@ -10,7 +10,7 @@
     "typecheck": "tsc --noEmit",
     "dev": "node scripts/build.mjs && electron .",
     "start": "electron .",
-    "dist": "node scripts/build.mjs && electron-builder --win nsis"
+    "dist": "node scripts/build.mjs && electron-builder --win nsis --publish never"
   },
   "author": "yzhao",
   "license": "PolyForm-Noncommercial-1.0.0",
