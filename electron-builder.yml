@@ -11,7 +11,14 @@ asarUnpack:
   - node_modules/node-pty/**
 win:
   target:
-    - target: portable
+    - target: nsis
       arch: [x64]
-portable:
-  artifactName: Switchboard-${version}-portable.exe
+nsis:
+  artifactName: Switchboard-${version}-Setup.exe
+  oneClick: false                       # show the wizard so the install folder can be chosen
+  perMachine: false                     # install for the current user, no admin prompt
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: Switchboard
+  deleteAppDataOnUninstall: false       # keep settings when uninstalling

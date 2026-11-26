@@ -55,7 +55,7 @@
 
 ## 下载
 
-到 [Releases](https://github.com/zhaoyoushen/Switchboard/releases/latest) 下载 `Switchboard-<版本>-portable.exe`，免安装，双击运行。exe 没有签名，第一次运行时 Windows 可能弹出提示，点「更多信息 → 仍要运行」即可。
+到 [Releases](https://github.com/zhaoyoushen/Switchboard/releases/latest) 下载 `Switchboard-<版本>-Setup.exe`，双击按向导安装（可选安装目录，会创建桌面和开始菜单快捷方式，可在「设置 → 应用」里卸载）。安装包没有签名，第一次运行时 Windows 可能弹出提示，点「更多信息 → 仍要运行」即可。
 
 ## 从源码运行
 
@@ -65,7 +65,7 @@
 npm install
 npm run dev          # 构建并启动
 npm run typecheck    # 类型检查
-npm run dist         # 打包成 release/<版本>/Switchboard-<版本>-portable.exe
+npm run dist         # 打包成 release/<版本>/Switchboard-<版本>-Setup.exe
 ```
 
 数据保存在 `%APPDATA%\Switchboard\`。
@@ -150,7 +150,7 @@ Each session is a card with a real embedded terminal (ConPTY + xterm.js). Colors
 
 ## Download
 
-Get `Switchboard-<version>-portable.exe` from [Releases](https://github.com/zhaoyoushen/Switchboard/releases/latest). There's nothing to install: just run it. The exe is unsigned, so Windows SmartScreen may warn on first launch: click "More info → Run anyway".
+Get `Switchboard-<version>-Setup.exe` from [Releases](https://github.com/zhaoyoushen/Switchboard/releases/latest). Run it and follow the installer (you can pick the install folder; it adds desktop and Start menu shortcuts and an uninstaller under Settings → Apps). The installer is unsigned, so Windows SmartScreen may warn on first launch: click "More info → Run anyway".
 
 ## Build from source
 
@@ -160,7 +160,7 @@ Requires Windows 10/11, Node.js 20+, and the agent CLIs you want to use (e.g. `n
 npm install
 npm run dev          # build and launch
 npm run typecheck
-npm run dist         # portable exe in release/<version>/
+npm run dist         # installer in release/<version>/
 ```
 
 Data lives in `%APPDATA%\Switchboard\`.
