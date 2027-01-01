@@ -13,14 +13,17 @@ export interface CliRun {
 export const MINUTE = 60_000;
 
 /** End a program together with whatever it started (git, for one), which would otherwise linger. */
-function killTree(child: ChildProcess) {
+export function killTree(child: Pick<ChildProcess, 'pid' | 'exitCode' | 'signalCode' | 'kill'>) {
   if (!child.pid) return;
   if (process.platform === 'win32') {
+    // Once it has ended (a descendant may still hold its output), its number may belong to another program.
+    if (child.exitCode !== null || child.signalCode !== null) return;
     spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' }).on('error', () => child.kill());
     return;
   }
   try {
-    process.kill(-child.pid, 'SIGKILL'); // the group it was made the leader of
+    // The group it was made the leader of; its number is not given away while anyone is left in it.
+    process.kill(-child.pid, 'SIGKILL');
   } catch {
     // already gone
   }
