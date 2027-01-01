@@ -14,7 +14,8 @@ const NO_IMPLICIT_USE = [
 
 /**
  * Copy the skill that `doc` (a SKILL.md) belongs to into ~/.agents/skills/<folder name>, where Codex
- * finds it on its next start. A previous copy is replaced wholesale — the UI asks first.
+ * finds it on its next start. A previous copy is replaced wholesale — the UI asks first — but only once
+ * the new one is complete.
  *
  * Claude's `disable-model-invocation: true` has a Codex counterpart in agents/openai.yaml
  * (`policy.allow_implicit_invocation: false`); it is written when the skill does not bring that file.
@@ -29,22 +30,51 @@ export function mirrorToCodex(doc: string): OpOutcome {
     if (!/^[\w.-]+$/.test(name)) return { ok: false, text: `bad skill folder name: ${name}` };
 
     const to = path.join(SHARED_SKILLS, name);
-    if (pathId(from) === pathId(to)) return { ok: false, text: 'already in ~/.agents/skills' };
+    // Either folder may be reached through a link: replacing the copy must never remove the original.
+    if (fs.existsSync(to) && isWithin(from, to)) return { ok: false, text: 'already in ~/.agents/skills' };
 
     fs.mkdirSync(SHARED_SKILLS, { recursive: true });
-    fs.rmSync(to, { recursive: true, force: true });
-    fs.cpSync(from, to, { recursive: true, dereference: true });
-
-    const manualOnly = isYes(frontmatter(fs.readFileSync(doc, 'utf8'))['disable-model-invocation']);
-    const policy = path.join(to, ...CODEX_POLICY);
-    if (manualOnly && !fs.existsSync(policy)) {
-      fs.mkdirSync(path.dirname(policy), { recursive: true });
-      fs.writeFileSync(policy, NO_IMPLICIT_USE);
+    const fresh = path.join(SHARED_SKILLS, `.${name}.new`);
+    const previous = path.join(SHARED_SKILLS, `.${name}.old`);
+    try {
+      for (const leftover of [fresh, previous]) fs.rmSync(leftover, { recursive: true, force: true });
+      fs.cpSync(from, fresh, { recursive: true, dereference: true });
+      addPolicy(doc, fresh);
+      swap(fresh, to, previous);
+    } finally {
+      fs.rmSync(fresh, { recursive: true, force: true });
     }
     return { ok: true, text: to };
   } catch (err: any) {
     return { ok: false, text: err?.message ?? String(err) };
   }
+}
+
+/** Is `inner` the folder `outer`, or inside it, once links are followed? */
+function isWithin(inner: string, outer: string): boolean {
+  const [a, b] = [inner, outer].map((folder) => pathId(fs.realpathSync.native(folder)));
+  return a === b || a.startsWith(b + path.sep);
+}
+
+/** Put `fresh` in the place of `to`, putting `to` back should that fail. */
+function swap(fresh: string, to: string, previous: string) {
+  const replacing = !!fs.lstatSync(to, { throwIfNoEntry: false });
+  if (replacing) fs.renameSync(to, previous);
+  try {
+    fs.renameSync(fresh, to);
+  } catch (err) {
+    if (replacing) fs.renameSync(previous, to);
+    throw err;
+  }
+  fs.rmSync(previous, { recursive: true, force: true });
+}
+
+function addPolicy(doc: string, copy: string) {
+  const manualOnly = isYes(frontmatter(fs.readFileSync(doc, 'utf8'))['disable-model-invocation']);
+  const policy = path.join(copy, ...CODEX_POLICY);
+  if (!manualOnly || fs.existsSync(policy)) return;
+  fs.mkdirSync(path.dirname(policy), { recursive: true });
+  fs.writeFileSync(policy, NO_IMPLICIT_USE);
 }
 
 /** Contents of a Markdown file for the viewer; other file types are refused. */
