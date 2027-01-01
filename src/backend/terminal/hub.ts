@@ -27,6 +27,7 @@ export class SessionHub {
   /** Processes of closed sessions that are still winding down. */
   private readonly leaving = new Set<Promise<void>>();
   private readonly env: SessionEnv;
+  private closing = false;
 
   constructor(
     private readonly services: HubServices,
@@ -75,6 +76,8 @@ export class SessionHub {
   }
 
   open(agent: string, title: string, dir: string, extraArgs: string): SessionView {
+    // The app may quit while a worktree is being made: nobody would wait for, or remember, this agent.
+    if (this.closing) throw new Error('Switchboard is quitting');
     const saved: SavedSession = {
       id: crypto.randomUUID(),
       agent,
@@ -125,6 +128,7 @@ export class SessionHub {
 
   /** Stop every agent. Settles when all of them, including those closed a moment ago, are gone. */
   async closeAll() {
+    this.closing = true;
     await Promise.all([...this.leaving, ...Array.from(this.live.values(), (session) => session.close())]);
   }
 

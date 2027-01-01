@@ -149,3 +149,14 @@ test('a session saved with a worktree named the old way opens there again', asyn
   assert.equal(view.dir, dir);
   assert.equal(view.phase, 'idle'); // running: a start that failed would be 'ended'
 });
+
+test('a worktree that is ready only when the app is quitting starts no agent', async (t) => {
+  const place = repository(t);
+  const { vault, hub, start } = bench(place);
+  const starting = start(place.repo, 'late');
+  await hub.closeAll();
+  const result = await starting;
+  assert.equal(result.ok, false);
+  assert.equal(hub.size, 0);
+  assert.deepEqual(vault.sessions, []);
+});
