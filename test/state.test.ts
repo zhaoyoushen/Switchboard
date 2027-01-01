@@ -163,3 +163,13 @@ test('an unusable file that cannot be copied is renamed; when that fails too it 
   assert.equal(new Vault(dir).trouble, 'restored');
   assert.equal(fs.readFileSync(path.join(dir, asideFiles()[0]), 'utf8'), '{bad');
 });
+
+test('fields of the wrong kind in an agent are left out, one by one', (t) => {
+  const { dir, file } = folder(t);
+  const stockTweaks = { claude: { exe: 5, baseArgs: '-v', settleMs: '1' }, codex: 'x' };
+  const userAgents = [{ id: 'a', label: 'A', exe: 'a', baseArgs: 7, promptPattern: null, future: 1 }];
+  fs.writeFileSync(file, JSON.stringify({ schema: 2, prefs: { stockTweaks, userAgents }, sessions: [] }));
+  const { prefs } = new Vault(dir);
+  assert.deepEqual(prefs.stockTweaks, { claude: { baseArgs: '-v' } });
+  assert.deepEqual(prefs.userAgents, [{ id: 'a', label: 'A', exe: 'a', future: 1 }]);
+});

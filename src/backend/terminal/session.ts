@@ -214,6 +214,11 @@ export class LiveSession implements SessionPort {
     });
   }
 
+  /** Starting went wrong in a way `start` does not expect. */
+  failed(err: unknown) {
+    this.refuse('fault.spawn', { name: this.spec.label, exe: this.spec.exe, why: err instanceof Error ? err.message : String(err) });
+  }
+
   type(data: string) {
     if (!this.child) return;
     this.tracker.typed(data);

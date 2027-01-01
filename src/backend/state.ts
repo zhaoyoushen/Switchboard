@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { DEFAULT_PREFS, VIEW_MODES, type AgentSpec, type AgentTweak, type DetectorKind, type Prefs, type ViewMode } from '../common/model';
+import { CUSTOM_AGENT_TEMPLATE, DEFAULT_PREFS, VIEW_MODES, type AgentSpec, type AgentTweak, type DetectorKind, type Prefs, type ViewMode } from '../common/model';
 
 /** What is remembered about a session between runs. */
 export interface SavedSession {
@@ -211,11 +211,19 @@ function overlay<T extends object>(defaults: T, given: unknown): T {
   return result;
 }
 
+/** An agent, or changes to one, without the fields of the wrong kind. */
+function soundAgent<T extends AgentTweak>(given: T): T {
+  const model: Record<string, unknown> = { ...CUSTOM_AGENT_TEMPLATE, id: '', label: '', exe: '' };
+  return Object.fromEntries(Object.entries(given).filter(([name, value]) => !(name in model) || kindOf(value) === kindOf(model[name]))) as T;
+}
+
 function soundPrefs(given: unknown): Prefs {
   const prefs = overlay(DEFAULT_PREFS, given);
   prefs.matrix = overlay(DEFAULT_PREFS.matrix, prefs.matrix);
   if (!VIEW_MODES.includes(prefs.view)) prefs.view = DEFAULT_PREFS.view;
-  prefs.userAgents = prefs.userAgents.filter((a) => a && typeof a.id === 'string' && typeof a.exe === 'string');
+  prefs.userAgents = prefs.userAgents.filter((a) => a && typeof a.id === 'string' && typeof a.exe === 'string').map(soundAgent);
+  const tweaks = Object.entries(prefs.stockTweaks).filter(([, tweak]) => kindOf(tweak) === 'object');
+  prefs.stockTweaks = Object.fromEntries(tweaks.map(([id, tweak]) => [id, soundAgent(tweak)]));
   prefs.extraProjects = prefs.extraProjects.filter((p) => typeof p === 'string');
   return prefs;
 }

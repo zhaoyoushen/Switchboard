@@ -62,7 +62,16 @@ export class SessionHub {
 
   /** Bring back the sessions of the previous run, resuming their conversations where possible. */
   reopenSaved() {
-    for (const saved of this.services.vault.sessions) this.admit(saved).start();
+    for (const saved of this.services.vault.sessions) {
+      const session = this.admit(saved);
+      try {
+        session.start();
+      } catch (err) {
+        // one session that cannot start must not keep the others, or the app, from starting
+        console.error(`[hub] could not start ${saved.id}`, err);
+        session.failed(err);
+      }
+    }
   }
 
   open(agent: string, title: string, dir: string, extraArgs: string): SessionView {
