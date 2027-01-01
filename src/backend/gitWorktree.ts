@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathId } from './extensions/places';
@@ -27,17 +28,43 @@ function git(cwd: string, ...args: string[]): Promise<GitRun> {
   });
 }
 
-/** A session title turned into something usable as a branch and folder name. Letters of any script are kept. */
-export function branchNameFor(title: string): string {
-  const cleaned = title
-    .normalize('NFC')
+const NAME_LIMIT = 60;
+
+/** Made from the whole title, so that it is the same each time and differs between titles. */
+function withMark(name: string, title: string): string {
+  const mark = crypto.createHash('sha256').update(title).digest('hex').slice(0, 8);
+  return `${cleanName(name, NAME_LIMIT - mark.length - 1) || 'session'}-${mark}`;
+}
+
+function cleanName(title: string, limit: number): string {
+  return title
     .replace(/[^\p{L}\p{M}\p{N}_.-]+/gu, '-')
     .replace(/\.{2,}/g, '.') // git allows neither "..", nor a dot at either end, nor ".lock"
     .replace(/^[-.]+/, '')
-    .slice(0, 60)
+    .slice(0, limit)
     .replace(/[\ud800-\udbff]$/, '') // half a character, cut by the line above
     .replace(/(\.lock|[-.])+$/i, '');
-  return cleaned || 'session';
+}
+
+const plainTitle = (title: string) => title.normalize('NFC').trim().replace(/\s+/g, ' ');
+
+/**
+ * A session title turned into something usable as a branch and folder name. Letters of any script are kept.
+ * When more is lost than spaces (signs, emoji, the end of a long title), other titles could come out the
+ * same: then a mark made from the whole title is added.
+ */
+export function branchNameFor(title: string): string {
+  const plain = plainTitle(title);
+  const name = cleanName(plain, NAME_LIMIT);
+  return name && name === plain.replaceAll(' ', '-') ? name : withMark(name, plain);
+}
+
+/** Is there a `folder` whose name differs in upper and lower case only? (Where the file system ignores case.) */
+function otherCase(folder: string): boolean {
+  if (!fs.existsSync(folder)) return false;
+  const wanted = path.basename(folder);
+  const actual = path.basename(fs.realpathSync.native(folder)).normalize('NFC');
+  return actual !== wanted && actual.toLowerCase() === wanted.toLowerCase();
 }
 
 const realId = (folder: string) => pathId(fs.realpathSync.native(folder));
@@ -66,8 +93,10 @@ export async function worktreeFor(dir: string, title: string): Promise<string> {
   if (!top.ok || !top.out) throw new WorktreeError('not-a-repo', dir);
 
   const repo = path.normalize(top.out);
-  const branch = branchNameFor(title);
-  const folder = path.join(path.dirname(repo), `${path.basename(repo)}-${branch}`);
+  const folderFor = (name: string) => path.join(path.dirname(repo), `${path.basename(repo)}-${name}`);
+  let branch = branchNameFor(title);
+  if (otherCase(folderFor(branch))) branch = withMark(branch, plainTitle(title));
+  const folder = folderFor(branch);
   if (fs.existsSync(folder)) {
     if (await isWorktreeOf(repo, folder)) return folder;
     throw new WorktreeError('folder-taken', folder);

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -49,12 +50,36 @@ function bench({ base, teardown }: ReturnType<typeof repository>) {
 
 test('branch names keep letters of any script', () => {
   assert.equal(branchNameFor('修复登录'), '修复登录');
-  assert.equal(branchNameFor(' PROJ-101 修复 / 登录！ '), 'PROJ-101-修复-登录');
+  assert.equal(branchNameFor(' PROJ-101  修复登录 '), 'PROJ-101-修复登录');
   assert.equal(branchNameFor('PROJ-101'), 'PROJ-101');
-  assert.equal(branchNameFor('fix: the  thing'), 'fix-the-thing');
-  assert.equal(branchNameFor('.a..b.lock'), 'a.b');
-  assert.equal(branchNameFor('🙂'), 'session');
+  assert.equal(branchNameFor('v1.2_rc'), 'v1.2_rc');
+  assert.equal(branchNameFor('x'.repeat(60)), 'x'.repeat(60));
   assert.doesNotThrow(() => encodeURIComponent(branchNameFor('a' + '𠮷'.repeat(40)))); // no half characters
+});
+
+test('a name that lost something is marked, always in the same way', () => {
+  const marked = (title: string, name: string) => {
+    assert.match(branchNameFor(title), new RegExp(`^${name}-[0-9a-f]{8}$`));
+    assert.equal(branchNameFor(` ${title} `), branchNameFor(title));
+    assert.ok(branchNameFor(title).length <= 60);
+  };
+  marked('🙂', 'session');
+  marked('fix: the thing', 'fix-the-thing');
+  marked('PROJ-101 修复 / 登录！', 'PROJ-101-修复-登录');
+  marked('.a..b.lock', 'a.b');
+  marked('很'.repeat(80), '很{51}');
+  const alike = ['🙂', '🔥', '！！', '', 'session', 'fix the thing', 'fix: the thing', 'fix the thing!', `${'长'.repeat(60)}一`, `${'长'.repeat(60)}二`];
+  assert.equal(new Set(alike.map(branchNameFor)).size, alike.length);
+  assert.equal(branchNameFor('🙂'), 'session-' + crypto.createHash('sha256').update('🙂').digest('hex').slice(0, 8)); // must never change
+});
+
+test('titles that differ in signs, in the end or in case only get folders of their own, and keep them', async (t) => {
+  const { repo } = repository(t);
+  const titles = ['🙂', '🔥', `${'x'.repeat(60)}1`, `${'x'.repeat(60)}2`, 'Case', 'case'];
+  const folders: string[] = [];
+  for (const title of titles) folders.push(await worktreeFor(repo, title));
+  assert.equal(new Set(folders.map((folder) => fs.realpathSync.native(folder))).size, titles.length);
+  for (const [n, title] of titles.entries()) assert.equal(await worktreeFor(repo, title), folders[n]);
 });
 
 test('two sessions with different Chinese titles get different worktrees', async (t) => {
