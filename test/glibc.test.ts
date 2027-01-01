@@ -41,5 +41,7 @@ test('the Linux package is refused when a file needs a newer glibc than Ubuntu 2
   await pack('linux');
   fs.writeFileSync(path.join(folder, 'other.so'), elf('GLIBC_2.100'));
   await assert.rejects(pack('linux'), /other\.so: GLIBC 2\.100/);
+  fs.writeFileSync(path.join(folder, 'other.so'), elf('GLIBC_ABI_DT_RELR'));
+  await assert.rejects(pack('linux'), /other\.so: GLIBC_ABI_DT_RELR/);
   await pack('win32'); // none of Windows' business
 });

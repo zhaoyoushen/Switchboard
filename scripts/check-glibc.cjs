@@ -71,12 +71,17 @@ function inspect(folder) {
     if (!names) continue;
     const needs = highest(names);
     const tooNew = Object.keys(needs).filter((family) => newer(needs[family], LIMITS[family]));
+    // Names without a number, like GLIBC_ABI_DT_RELR (2.36), stand for features: 22.04 has none of them.
+    for (const name of names.filter((name) => /^GLIBC_(?!\d)/.test(name))) {
+      needs[name] = '';
+      tooNew.push(name);
+    }
     report.push({ file: path.relative(folder, file), needs, tooNew });
   }
   return report;
 }
 
-const describe = ({ file, needs }) => `${file}: ${Object.entries(needs).map((need) => need.join(' ')).join(', ') || 'nothing'}`;
+const describe = ({ file, needs }) => `${file}: ${Object.entries(needs).map((need) => need.join(' ').trim()).join(', ') || 'nothing'}`;
 
 exports.inspect = inspect;
 exports.afterPack = async function afterPack({ electronPlatformName, appOutDir }) {
