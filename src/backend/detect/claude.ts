@@ -10,8 +10,11 @@ const PROMPT_PREVIEW = 120;
 // there, Claude's own sentence about the interruption counts as well. While Claude works that sentence proves
 // nothing: an older one may just be drawn again.
 // It is looked at only right after such a key, so nothing else is ever guessed from the output.
+// Choosing "No" in a permission dialog is no different, but the same keys approve. Then the title shows at once
+// that Claude is busy; only the sentence, without that, tells of a refusal.
 const INTERRUPT_KEY = /^(\x1b|\x03)$/;
 const RESTING_TITLE = /\x1b\][02];✳/;
+const BUSY_TITLE = /\x1b\][02];(?!✳)/;
 const INTERRUPTED = /Interrupted\s*·\s*What should Claude do/;
 const INTERRUPT_WINDOW_MS = 3000;
 /** Keys that answer a dialog: Enter, the number of a choice, Shift+Tab ("always allow"). */
@@ -26,7 +29,8 @@ interface Waiting {
   answered: boolean;
 }
 
-const callOf = (event: any) => JSON.stringify([event.tool_name, event.tool_input]);
+/** The answers to a question are added to what the tool was asked to do: only the question stays the same. */
+const callOf = ({ tool_name: tool, tool_input: input }: any) => JSON.stringify([tool, tool === 'AskUserQuestion' ? input?.questions : input]);
 
 /**
  * Claude Code reports its own state through HTTP hooks, so nothing has to be guessed:
@@ -35,8 +39,10 @@ const callOf = (event: any) => JSON.stringify([event.tool_name, event.tool_input
 export class ClaudeTracker extends Tracker {
   /** The prompt of the turn in progress; shown again once a question or approval is out of the way. */
   private prompt: Note | null = null;
-  /** Output since an interrupt key was pressed; null when none was, or it was too long ago. */
+  /** Output since a key was pressed that may have ended the turn; null when none was, or it was too long ago. */
   private aftermath: string | null = null;
+  /** That key answered a permission dialog. */
+  private chose = false;
   private interruptedAt = 0;
   /** What the user is being asked about, oldest first. Other tools may run, and end, in the meantime. */
   private waiting: Waiting[] = [];
@@ -115,11 +121,13 @@ export class ClaudeTracker extends Tracker {
   }
 
   typed(data: string) {
-    if (ANSWER_KEY.test(data)) {
+    const chose = ANSWER_KEY.test(data);
+    if (chose) {
       const asked = this.waiting.find((call) => !call.answered);
       if (asked) asked.answered = true;
     }
-    if (!INTERRUPT_KEY.test(data) || !this.engaged()) return;
+    if (chose ? this.port.view.phase !== 'blocked' : !INTERRUPT_KEY.test(data) || !this.engaged()) return;
+    this.chose = chose;
     this.aftermath = '';
     this.interruptedAt = Date.now();
   }
@@ -127,8 +135,8 @@ export class ClaudeTracker extends Tracker {
   output(chunk: string) {
     if (this.aftermath === null) return;
     this.aftermath += chunk;
-    if (Date.now() - this.interruptedAt > INTERRUPT_WINDOW_MS) this.aftermath = null;
-    else if (RESTING_TITLE.test(this.aftermath) || (this.port.view.phase === 'blocked' && INTERRUPTED.test(readable(this.aftermath)))) {
+    if (Date.now() - this.interruptedAt > INTERRUPT_WINDOW_MS || (this.chose && BUSY_TITLE.test(this.aftermath))) this.aftermath = null;
+    else if ((!this.chose && RESTING_TITLE.test(this.aftermath)) || (this.port.view.phase === 'blocked' && INTERRUPTED.test(readable(this.aftermath)))) {
       this.aftermath = null;
       if (this.engaged()) this.turnEnded();
     }
