@@ -27,6 +27,7 @@ export interface SessionEnv {
   specFor(agentId: string): AgentSpec;
   hookConfig(sessionId: string): string;
   remember(entry: SavedSession): void;
+  tokenTaken(token: string, exceptFor: string): boolean;
   onOutput(sessionId: string, data: string): void;
   /** `previous` is set only when the phase itself changed. */
   onChange(view: SessionView, previous: Phase | null): void;
@@ -132,6 +133,10 @@ export class LiveSession implements SessionPort {
   save() {
     const { id, agent, title, dir, resumeToken, born, extraArgs } = this.view;
     this.env.remember({ id, agent, title, dir, resumeToken, memo: this.memo, born, extraArgs });
+  }
+
+  tokenTaken(token: string) {
+    return this.env.tokenTaken(token, this.view.id);
   }
 
   hookConfig() {

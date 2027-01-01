@@ -38,6 +38,8 @@ export class SessionHub {
       specFor: services.specFor,
       hookConfig: (id) => services.hooks.configFor(id),
       remember: (entry) => services.vault.putSession(entry),
+      tokenTaken: (token, exceptFor) =>
+        Array.from(this.live.values()).some(({ view }) => view.id !== exceptFor && view.resumeToken === token),
       onOutput: (id, data) => listener.output(id, data),
       onChange: (view, previous) => {
         listener.changed(view);

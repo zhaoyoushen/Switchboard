@@ -138,7 +138,7 @@ export class ActivityTracker extends Tracker {
 
   private captureCodexId() {
     if (!this.codex || this.port.view.resumeToken) return;
-    const id = latestRollout(this.port.view.dir, this.bornAt);
+    const id = latestRollout(this.port.view.dir, this.bornAt, (token) => this.port.tokenTaken(token));
     if (!id) return;
     this.port.view.resumeToken = id;
     this.port.save();

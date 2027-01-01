@@ -15,6 +15,8 @@ export interface SessionPort {
   report(phase: Phase, note?: Note | null, repeat?: boolean): void;
   /** Persist `view.resumeToken` and `memo`. */
   save(): void;
+  /** Does another session already continue the conversation `token`? */
+  tokenTaken(token: string): boolean;
   /** Path of this session's Claude hook settings file (written on demand). */
   hookConfig(): string;
 }
