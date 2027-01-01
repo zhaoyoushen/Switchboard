@@ -49,10 +49,9 @@ export class ActivityTracker extends Tracker {
     this.live = true;
     this.recent = ''; // what was asked before has been dealt with
     // Enter while blocked is the user approving or answering: the agent carries on.
-    if (blocked) {
-      this.port.report('working', null);
-      this.watchForSilence();
-    }
+    if (blocked) this.port.report('working', null);
+    // Also when nothing more is heard: a question may follow at once, and pass for the echo.
+    this.watchForSilence();
   }
 
   output(chunk: string) {
@@ -102,10 +101,11 @@ export class ActivityTracker extends Tracker {
   }
 
   private wentQuiet() {
-    if (this.port.view.phase !== 'working') return;
+    const phase = this.port.view.phase;
+    if (phase === 'blocked' || phase === 'ended') return;
     const question = this.pendingQuestion();
     if (question) this.port.report('blocked', { kind: 'plain', text: question.slice(0, 160) });
-    else this.port.report('finished');
+    else if (phase === 'working') this.port.report('finished');
     this.turnEnded();
   }
 
