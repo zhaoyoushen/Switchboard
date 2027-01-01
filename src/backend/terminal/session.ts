@@ -11,6 +11,8 @@ import { childEnvironment, commandLine, tokenize } from './launch';
 
 /** Output kept per session so a reloaded window can replay it (characters). */
 const SCROLLBACK_CHARS = 1_000_000;
+/** How long a closed process may take to wind down before it is killed outright (not needed on Windows). */
+const HANGUP_GRACE_MS = 3000;
 /** A resumed process that dies with an error this quickly is taken as "nothing to resume". */
 const RESUME_GRACE_MS = 8000;
 
@@ -167,9 +169,11 @@ export class LiveSession implements SessionPort {
       this.print(data);
       this.tracker.output(data);
     });
-    child.onExit(({ exitCode }) => {
+    child.onExit((end) => {
       if (this.child !== child) return;
       this.child = null;
+      // Death by signal is reported apart from the exit code (Unix only); number it as shells do.
+      const exitCode = end.signal ? 128 + end.signal : end.exitCode;
       if (resume && exitCode !== 0 && Date.now() - launchedAt < RESUME_GRACE_MS) {
         this.print(`\r\n${AMBER}${this.env.say('session.resumeFailed')}${RESET}\r\n`);
         this.tracker.resumeRejected();
@@ -225,6 +229,11 @@ export class LiveSession implements SessionPort {
       child?.kill();
     } catch {
       // already dead
+    }
+    // Windows ends the process at once; elsewhere kill() only hangs up, which a process may ignore.
+    if (child && process.platform !== 'win32') {
+      const lastResort = setTimeout(() => child.kill('SIGKILL'), HANGUP_GRACE_MS);
+      child.onExit(() => clearTimeout(lastResort));
     }
   }
 

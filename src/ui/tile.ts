@@ -4,6 +4,7 @@ import { Terminal } from '@xterm/xterm';
 import type { SessionView } from '../common/model';
 import { agentOf, backend, keyedText, localize, noteText, t } from './app';
 import { make } from './dom';
+import { pathForRtl, ptyOptions } from './platform';
 
 const TERMINAL_LOOK = {
   fontFamily: "'Cascadia Mono', 'Cascadia Code', Consolas, 'Microsoft YaHei Mono', monospace",
@@ -140,7 +141,7 @@ export class Tile {
       scrollback: 10_000,
       cursorBlink: true,
       allowProposedApi: true,
-      windowsPty: { backend: 'conpty' },
+      ...ptyOptions(),
     });
     this.terminal.loadAddon(this.fitter);
     this.terminal.loadAddon(new WebLinksAddon((_event, link) => window.open(link)));
@@ -173,7 +174,8 @@ export class Tile {
     this.agentTag.textContent = agent?.tag ?? '?';
     this.agentTag.title = agent?.label ?? view.agent;
     this.agentTag.style.background = agent?.tint ?? '#555';
-    this.dir.textContent = this.dir.title = view.dir;
+    this.dir.textContent = pathForRtl(view.dir);
+    this.dir.title = view.dir;
     this.note.textContent = this.note.title = note;
     this.endedBox.hidden = view.phase !== 'ended';
     this.tick();

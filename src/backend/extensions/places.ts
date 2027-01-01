@@ -76,7 +76,8 @@ export function countFiles(folder: string, extension: string): number {
   }
 }
 
-/** A form of a path fit for comparing: absolute, no trailing separator, lower case. */
+/** A form of a path fit for comparing: absolute, no trailing separator, lower case where case is ignored. */
 export function pathId(target: string): string {
+  if (process.platform === 'linux') return path.posix.resolve(target);
   return path.resolve(target).replace(/[\\/]+$/, '').toLowerCase();
 }

@@ -23,3 +23,20 @@ nsis:
   createStartMenuShortcut: true
   shortcutName: Switchboard
   deleteAppDataOnUninstall: false       # keep settings when uninstalling
+toolsets:
+  appimage: "1.0.3"                     # static runtime: no libfuse2 needed, sandbox only off where unavailable
+linux:
+  icon: build/icon.png
+  category: Development
+  desktop:
+    entry:
+      StartupWMClass: switchboard       # what Electron reports; ties the window to its launcher icon
+  target:
+    - target: AppImage
+      arch: [x64]
+  files:                                # node-pty is compiled during npm install; leave out the other platforms
+    - "!node_modules/node-pty/prebuilds/**"
+    - "!node_modules/node-pty/third_party/**"
+    - "!node_modules/node-pty/build/Release/obj.target/**"
+appImage:
+  artifactName: Switchboard-${version}-${arch}.AppImage

@@ -2,12 +2,14 @@ import { app } from 'electron';
 import path from 'node:path';
 import { localeForSystem, pickLocale, translate, type TextKey, type Vars } from '../common/locale';
 import { agentSpec, orphanSpec } from './agents/catalog';
+import { leaveAppImage } from './appImage';
 import { HookReceiver } from './hooks/receiver';
 import { wireIpc } from './ipc';
 import { Shell } from './shell';
 import { Vault } from './state';
 import { SessionHub } from './terminal/hub';
 
+leaveAppImage(process.env);
 app.setAppUserModelId('com.yzhao.switchboard');
 
 // SWB_USER_DATA points the app at another data folder, so it can be tried out without touching real sessions.

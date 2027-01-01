@@ -1,6 +1,7 @@
 import type { AgentView, SessionView } from '../common/model';
 import { agentOf, backend, noteText, refreshAgents, state, t } from './app';
 import { byId, fillSelect, option } from './dom';
+import { onWindows } from './platform';
 
 interface Wiring {
   /** A session was started from the dialog. */
@@ -21,6 +22,7 @@ export class LaunchDialog {
   private readonly go = byId<HTMLButtonElement>('launch-go');
 
   constructor(private readonly wiring: Wiring) {
+    if (!onWindows()) this.dir.placeholder = '/path/to/repo';
     this.agent.addEventListener('change', () => this.describeAgent());
     byId('launch-manage').addEventListener('click', () => wiring.manageAgents(this.agent.value));
     byId('launch-cancel').addEventListener('click', () => this.dialog.close());
