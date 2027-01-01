@@ -39,8 +39,10 @@ export class SessionHub {
       specFor: services.specFor,
       hookConfig: (id) => services.hooks.configFor(id),
       remember: (entry) => services.vault.putSession(entry),
-      tokenTaken: (token, exceptFor) =>
-        Array.from(this.live.values()).some(({ view }) => view.id !== exceptFor && view.resumeToken === token),
+      holderOf: (thread, exceptFor) => {
+        const others = Array.from(this.live.values()).filter(({ view }) => view.id !== exceptFor && view.phase !== 'ended');
+        return others.find(({ memo }) => memo.thread === thread)?.view.title ?? null;
+      },
       onOutput: (id, data) => listener.output(id, data),
       onChange: (view, previous) => {
         listener.changed(view);

@@ -1,7 +1,7 @@
 import { FitAddon } from '@xterm/addon-fit';
 import { WebLinksAddon } from '@xterm/addon-web-links';
 import { Terminal } from '@xterm/xterm';
-import type { SessionView } from '../common/model';
+import { withoutThreadId, type SessionView } from '../common/model';
 import { agentOf, backend, keyedText, localize, noteText, t } from './app';
 import { make } from './dom';
 import { pathForRtl, ptyOptions } from './platform';
@@ -248,7 +248,7 @@ export class Tile {
    * Show it next to the name unless it is just a program name or path.
    */
   private showTerminalTitle(raw: string) {
-    const title = raw.replace(/^[^\p{L}\p{N}]+/u, '').trim();
+    const title = withoutThreadId(raw.replace(/^[^\p{L}\p{N}]+/u, '').trim());
     const dull = title === '' || /^(claude code|codex)$/i.test(title) || /[\\/]/.test(title) || /\.exe$/i.test(title);
     this.heading.textContent = dull ? '' : title;
     this.heading.title = title;

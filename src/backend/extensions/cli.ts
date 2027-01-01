@@ -29,8 +29,8 @@ export function killTree(child: Pick<ChildProcess, 'pid' | 'exitCode' | 'signalC
   }
 }
 
-/** Run `claude …` or `codex …` quietly and collect what it prints. Never rejects. */
-export function runCli(cli: Cli, args: string[], options: { cwd?: string; timeoutMs?: number } = {}): Promise<CliRun> {
+/** Run `claude …` or `codex …`, given by name or path, quietly and collect what it prints. Never rejects. */
+export function runCli(cli: Cli | (string & {}), args: string[], options: { cwd?: string; timeoutMs?: number } = {}): Promise<CliRun> {
   const program = locate(cli);
   if (!program) return Promise.resolve({ code: -1, out: '', err: `${cli} CLI not found` });
 

@@ -141,6 +141,7 @@ export const zh = {
     asking: 'Claude 在向你提问',
     permission: '需要授权：{tool}',
     bell: '终端响铃，可能在等你输入',
+    pickConversation: '无法确定上次的 Codex 对话，请在终端里选择，或按 Esc 新开',
   },
 
   setup: {

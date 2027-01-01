@@ -141,6 +141,7 @@ export const en: Wording = {
     asking: 'Claude is asking you a question',
     permission: 'Needs permission: {tool}',
     bell: 'Terminal bell — it may be waiting for input',
+    pickConversation: 'Not sure which Codex conversation was open here. Pick it in the terminal, or press Esc to start a new one',
   },
 
   setup: {

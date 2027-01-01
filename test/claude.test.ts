@@ -16,7 +16,7 @@ function tracked() {
     },
     save() {},
     hookConfig: () => '',
-    tokenTaken: () => false,
+    holderOf: () => null,
   };
   const tracker = new ClaudeTracker(port);
   const event = (hook_event_name: string, more = {}) => tracker.hookEvent({ hook_event_name, session_id: 'c', ...more });

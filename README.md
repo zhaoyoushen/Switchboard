@@ -16,7 +16,7 @@
 | ⚫ | 进程已退出（可一键重启 / 恢复） |
 
 - **Claude Code**：状态来自 Claude Code 的 hooks（通过 `--settings` 传入每个会话自己的配置文件），准确、无延迟。**不会修改你的全局 `~/.claude/settings.json`。**
-- **Codex**：通过 Codex 的 OSC 9 终端通知加输出活动判断。
+- **Codex**：通过 Codex 自己在终端里发出的状态和通知判断；较旧的版本没有状态，再加上输出活动来推断。重启后接回哪段对话，以 Codex 写在终端标题里的对话 id 为准（需要 0.131.0 或更高版本），所以 `config.toml` 里的 `tui.terminal_title` 和 `tui.notification_condition` 在 Switchboard 里不生效；你的配置文件不会被改动。不能确定是哪段对话时，会打开 Codex 自己的列表让你选。
 - **其他 CLI**：根据输出是否静默，以及可自定义的"等待输入"正则来判断。
 
 ## 功能
@@ -90,7 +90,7 @@ Electron · TypeScript · esbuild · node-pty（ConPTY）· @xterm/xterm
 ## 现状
 
 - 支持 Windows 和 Linux（x64）。
-- Codex 适配器已经写好，但还没有在真实的 Codex 上测试过，欢迎反馈。
+- Codex 适配器在 Linux 上用真实的 Codex 0.180.0 测试过，还没有在 Windows 上用真实的 Codex 测试过，欢迎反馈。
 
 ## 许可证
 
@@ -122,7 +122,7 @@ Each session is a card with a real embedded terminal (node-pty + xterm.js, on Co
 | ⚫ | Process exited (restart / resume in one click) |
 
 - **Claude Code**: status comes from Claude Code hooks, using a per-session settings file passed with `--settings`. It is exact and has no lag. **Your global `~/.claude/settings.json` is never modified.**
-- **Codex**: OSC 9 terminal notifications plus output-activity detection.
+- **Codex**: the state and the notifications Codex itself sends through the terminal; older versions send no state, so output activity is used as well. The conversation to return to after a restart is the one whose id Codex puts in the terminal title (0.131.0 or later), so `tui.terminal_title` and `tui.notification_condition` from your `config.toml` have no effect inside Switchboard; the file itself is never changed. When it is not certain which conversation it was, Codex's own list is opened for you to pick from.
 - **Any other CLI**: output-silence detection plus a configurable "waiting for input" regex.
 
 ## Features
@@ -196,7 +196,7 @@ Design notes and requirements (Chinese): [开发计划.md](开发计划.md).
 ## Status
 
 - Runs on Windows and Linux (x64).
-- The Codex adapter is written but not yet tested against a real Codex install. Feedback is welcome.
+- The Codex adapter has been tested with a real Codex (0.180.0) on Linux, but not yet on Windows. Feedback is welcome.
 
 ## License
 

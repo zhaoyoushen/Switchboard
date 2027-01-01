@@ -5,6 +5,7 @@ import type { AgentSpec, Phase, SessionView } from '../../common/model';
 import { locate } from '../agents/which';
 import { ActivityTracker } from '../detect/activity';
 import { ClaudeTracker } from '../detect/claude';
+import { CodexTracker } from '../detect/codex';
 import type { SessionPort, Tracker } from '../detect/tracker';
 import type { SavedSession } from '../state';
 import { childEnvironment, commandLine, tokenize } from './launch';
@@ -27,7 +28,7 @@ export interface SessionEnv {
   specFor(agentId: string): AgentSpec;
   hookConfig(sessionId: string): string;
   remember(entry: SavedSession): void;
-  tokenTaken(token: string, exceptFor: string): boolean;
+  holderOf(thread: string, exceptFor: string): string | null;
   onOutput(sessionId: string, data: string): void;
   /** `previous` is set only when the phase itself changed. */
   onChange(view: SessionView, previous: Phase | null): void;
@@ -65,9 +66,9 @@ function trackerFor(port: SessionPort): Tracker {
     case 'hooks':
       return new ClaudeTracker(port);
     case 'codex':
-      return new ActivityTracker(port, true);
+      return new CodexTracker(port);
     default:
-      return new ActivityTracker(port, false);
+      return new ActivityTracker(port);
   }
 }
 
@@ -135,8 +136,8 @@ export class LiveSession implements SessionPort {
     this.env.remember({ id, agent, title, dir, resumeToken, memo: this.memo, born, extraArgs });
   }
 
-  tokenTaken(token: string) {
-    return this.env.tokenTaken(token, this.view.id);
+  holderOf(thread: string) {
+    return this.env.holderOf(thread, this.view.id);
   }
 
   hookConfig() {
@@ -186,8 +187,8 @@ export class LiveSession implements SessionPort {
     const launchedAt = Date.now();
     this.child = child;
     view.exitCode = undefined;
-    this.tracker.started();
     this.report('idle', resume ? keyed('note.resumed') : null, true);
+    this.tracker.started();
 
     // A restart or close replaces this.child; events from the old process are then ignored.
     child.onData((data) => {

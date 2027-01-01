@@ -1,5 +1,5 @@
 /** Things an agent can say through the terminal besides printing text. */
-export type TermSignal = { type: 'notice'; text: string } | { type: 'bell' };
+export type TermSignal = { type: 'notice'; text: string } | { type: 'title'; text: string } | { type: 'state'; state: string } | { type: 'bell' };
 
 const ESC = 0x1b;
 const BEL = 0x07;
@@ -27,6 +27,7 @@ const enum Mode {
  *
  * Signals: OSC 9 (Windows Terminal / iTerm) and OSC 777;notify desktop notifications, and the bell.
  * OSC 9;<number>… are sub-commands (9;4 progress, 9;9 working directory), not notifications.
+ * OSC 0 and 2 set the title. OSC 7501;state=<state>:… is how Codex says what it is doing.
  */
 export class EscapeScanner {
   private mode = Mode.Text;
@@ -105,25 +106,30 @@ export class EscapeScanner {
   private endCommand(signals: TermSignal[]) {
     this.mode = Mode.Text;
     if (this.command.length <= OSC_LIMIT) {
-      const notice = noticeIn(this.command);
-      if (notice !== null) signals.push({ type: 'notice', text: notice });
+      const signal = signalIn(this.command);
+      if (signal) signals.push(signal);
     }
     this.command = '';
   }
 }
 
-function noticeIn(command: string): string | null {
+function signalIn(command: string): TermSignal | null {
   const semi = command.indexOf(';');
   const selector = semi < 0 ? command : command.slice(0, semi);
   const payload = semi < 0 ? '' : command.slice(semi + 1);
 
   if (selector === '9' && semi >= 0) {
     const first = payload.split(';', 1)[0];
-    return /^\d+$/.test(first) ? null : payload;
+    return /^\d+$/.test(first) ? null : { type: 'notice', text: payload };
   }
   if (selector === '777' && payload.startsWith('notify;')) {
     const [title = '', ...body] = payload.slice('notify;'.length).split(';');
-    return [title, body.join(';')].filter(Boolean).join(': ');
+    return { type: 'notice', text: [title, body.join(';')].filter(Boolean).join(': ') };
+  }
+  if (selector === '0' || selector === '2') return { type: 'title', text: payload };
+  if (selector === '7501') {
+    const state = /(?:^|:)state=(\w+)/.exec(payload)?.[1];
+    return state ? { type: 'state', state } : null;
   }
   return null;
 }
