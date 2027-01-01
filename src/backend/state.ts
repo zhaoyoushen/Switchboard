@@ -33,10 +33,36 @@ function readJson(file: string): any {
   }
 }
 
-/** The state in `file`, or undefined when it is missing, damaged or of another schema. */
-function readDisk(file: string): Partial<Disk> | undefined {
-  const found = readJson(file);
-  return found?.schema === SCHEMA ? found : undefined;
+const READ_TRIES = 5;
+const READ_PAUSE_MS = 100;
+
+/**
+ * The state in `file`. Without one, `why` tells a file that is not there from one whose content is of no use
+ * and from one that cannot be read, which says nothing about its content. A virus scanner or a sync
+ * program may hold a file for a moment, so reading is tried a few times.
+ */
+function readDisk(file: string): { disk: Partial<Disk> } | { disk?: undefined; why: 'missing' | 'unusable' | 'unreadable' } {
+  let content = '';
+  for (let tries = 1; ; tries++) {
+    try {
+      content = fs.readFileSync(file, 'utf8');
+      break;
+    } catch (err: any) {
+      if (err?.code === 'ENOENT') return { why: 'missing' };
+      if (tries === READ_TRIES) {
+        console.error(`[vault] could not read ${path.basename(file)}`, err);
+        return { why: 'unreadable' };
+      }
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, READ_PAUSE_MS);
+    }
+  }
+  try {
+    const disk = JSON.parse(content);
+    if (disk?.schema === SCHEMA) return { disk };
+  } catch {
+    // damaged
+  }
+  return { why: 'unusable' };
 }
 
 const text = (value: unknown, fallback = '') => (typeof value === 'string' ? value : fallback);
@@ -45,15 +71,18 @@ const text = (value: unknown, fallback = '') => (typeof value === 'string' ? val
  * Preferences and the session list, kept in one JSON file inside the user-data folder.
  * Changes are written a moment later, in one go, through a temp file.
  *
- * A file that cannot be used (damaged, or written by a newer version) is set aside under another name
- * before anything is written, and the copy made at the last good start takes its place.
+ * A file that cannot be used (damaged, or written by a newer version) is kept under another name before
+ * anything is written, and the copy made at the last good start takes its place. When it cannot be kept, or
+ * cannot even be read, nothing is written at all: the file may hold more than we know.
  */
 export class Vault {
   private current: Prefs = structuredClone(DEFAULT_PREFS);
   private roster: SavedSession[] = [];
   private timer: NodeJS.Timeout | null = null;
-  private closed = false;
+  private sealed = false;
   private readonly file: string;
+  /** What the user should know about this start: an earlier state was brought back, or nothing will be saved. */
+  readonly trouble: 'restored' | 'unsaved' | null = null;
 
   /** @param olderFiles state files of earlier versions, tried in order when no current file exists */
   constructor(folder: string, olderFiles: string[] = []) {
@@ -62,19 +91,19 @@ export class Vault {
 
     const backup = `${this.file}.bak`;
     const found = readDisk(this.file);
-    if (found) {
-      this.adopt(found.prefs, found.sessions);
+    if (found.disk) {
+      this.adopt(found.disk.prefs, found.disk.sessions);
       attempt('back up the state', () => fs.copyFileSync(this.file, backup));
       return;
     }
-    if (fs.existsSync(this.file)) {
-      const aside = `${this.file}.unreadable-${Date.now()}`;
-      console.error(`[vault] ${FILE_NAME} cannot be used; keeping it as ${path.basename(aside)}`);
-      attempt('set the unusable state aside', () => fs.renameSync(this.file, aside));
-      const earlier = readDisk(backup);
+    if (found.why !== 'missing') {
+      const kept = found.why === 'unusable' && this.keepAside();
+      this.sealed = !kept;
+      this.trouble = kept ? 'restored' : 'unsaved';
+      const earlier = readDisk(backup).disk;
       if (earlier) {
         this.adopt(earlier.prefs, earlier.sessions);
-        return;
+        olderFiles = [];
       }
     }
     for (const candidate of olderFiles) {
@@ -85,6 +114,8 @@ export class Vault {
       this.writeNow();
       break;
     }
+    // at once: the next start must find this, not the unusable file again
+    if (this.trouble) attempt('save', () => this.writeNow());
   }
 
   get prefs(): Prefs {
@@ -117,12 +148,12 @@ export class Vault {
   /** Write one last time. Later changes are ignored: by then another instance may own the file. */
   close() {
     attempt('save', () => this.writeNow());
-    this.closed = true;
+    this.sealed = true;
   }
 
   /** Write immediately. */
   writeNow() {
-    if (this.closed) return;
+    if (this.sealed) return;
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
     const disk: Disk = { schema: SCHEMA, prefs: this.current, sessions: this.roster };
@@ -133,11 +164,21 @@ export class Vault {
   }
 
   private touch() {
-    if (this.closed) return;
+    if (this.sealed) return;
     this.timer ??= setTimeout(() => {
       this.timer = null;
       attempt('save', () => this.writeNow());
     }, WRITE_DELAY_MS);
+  }
+
+  /** Copy rather than rename, so that there is a state file at every moment. */
+  private keepAside(): boolean {
+    const aside = `${this.file}.unreadable-${Date.now()}`;
+    console.error(`[vault] ${FILE_NAME} cannot be used; keeping it as ${path.basename(aside)}`);
+    return (
+      attempt('copy the unusable state', () => fs.copyFileSync(this.file, aside)) ||
+      attempt('rename the unusable state', () => fs.renameSync(this.file, aside))
+    );
   }
 
   private adopt(prefs: unknown, sessions: unknown) {
@@ -146,11 +187,13 @@ export class Vault {
   }
 }
 
-function attempt(what: string, work: () => void) {
+function attempt(what: string, work: () => void): boolean {
   try {
     work();
+    return true;
   } catch (err) {
     console.error(`[vault] could not ${what}`, err);
+    return false;
   }
 }
 

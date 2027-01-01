@@ -94,3 +94,72 @@ test('the 0.2 state file is still imported, and left alone', (t) => {
   assert.equal(vault.sessions[0].resumeToken, 'c');
   assert.ok(fs.existsSync(old));
 });
+
+/** Make `name` of fs fail with `code` for files that `concerns` picks, `times` times. */
+function failing(t: TestContext, name: 'readFileSync' | 'renameSync' | 'copyFileSync', code: string, concerns: (args: unknown[]) => boolean, times = Infinity) {
+  const real = fs[name] as (...args: unknown[]) => unknown;
+  return t.mock.method(fs, name, (...args: unknown[]) => {
+    if (concerns(args) && times-- > 0) throw Object.assign(new Error(code), { code });
+    return real(...args);
+  });
+}
+
+test('what was brought back from the copy is saved at once', (t) => {
+  const { dir, file, asideFiles } = folder(t);
+  stored(dir);
+  new Vault(dir);
+  fs.writeFileSync(file, '{bad');
+  assert.equal(new Vault(dir).trouble, 'restored'); // and then the app is killed, without another save
+  const next = new Vault(dir);
+  assert.deepEqual(next.sessions, [session]);
+  assert.equal(next.trouble, null);
+  assert.equal(JSON.parse(fs.readFileSync(`${file}.bak`, 'utf8')).sessions.length, 1);
+  assert.equal(asideFiles().length, 1);
+});
+
+test('a sound file that is briefly in use is read a moment later', (t) => {
+  const { dir, file, asideFiles } = folder(t);
+  stored(dir);
+  new Vault(dir);
+  const second = new Vault(dir);
+  second.putSession({ ...session, id: 's2' });
+  second.close();
+  failing(t, 'readFileSync', 'EBUSY', ([from]) => from === file, 2);
+  const vault = new Vault(dir);
+  assert.equal(vault.sessions.length, 2);
+  assert.equal(vault.trouble, null);
+  assert.deepEqual(asideFiles(), []);
+});
+
+test('a file that cannot be read is not taken for a damaged one, and is left alone', (t) => {
+  const { dir, file, asideFiles } = folder(t);
+  stored(dir);
+  new Vault(dir);
+  const before = fs.readFileSync(file, 'utf8');
+  const reading = failing(t, 'readFileSync', 'EACCES', ([from]) => from === file);
+  const vault = new Vault(dir);
+  reading.mock.restore();
+  assert.equal(vault.trouble, 'unsaved');
+  assert.deepEqual(vault.sessions, [session]); // from the copy
+  vault.dropSession('s1');
+  vault.close();
+  assert.equal(fs.readFileSync(file, 'utf8'), before);
+  assert.deepEqual(asideFiles(), []);
+});
+
+test('an unusable file that cannot be copied is renamed; when that fails too it is not overwritten', (t) => {
+  const { dir, file, asideFiles } = folder(t);
+  const aside = ([, to]: unknown[]) => String(to).includes('.unreadable-');
+  fs.writeFileSync(file, '{bad');
+  failing(t, 'copyFileSync', 'EPERM', aside);
+  const renaming = failing(t, 'renameSync', 'EPERM', aside);
+  const vault = new Vault(dir);
+  assert.equal(vault.trouble, 'unsaved');
+  vault.putSession(session);
+  vault.close();
+  assert.equal(fs.readFileSync(file, 'utf8'), '{bad');
+
+  renaming.mock.restore();
+  assert.equal(new Vault(dir).trouble, 'restored');
+  assert.equal(fs.readFileSync(path.join(dir, asideFiles()[0]), 'utf8'), '{bad');
+});

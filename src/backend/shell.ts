@@ -60,6 +60,11 @@ export class Shell {
     if (window && !window.isDestroyed() && !window.webContents.isCrashed()) window.webContents.send(name, ...args);
   }
 
+  /** Say something the user should know, without holding anything up. */
+  warn(message: string, detail: string) {
+    if (this.window) void dialog.showMessageBox(this.window, { type: 'warning', title: APP_NAME, message, detail });
+  }
+
   reveal() {
     const window = this.window;
     if (!window) return;

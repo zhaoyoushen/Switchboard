@@ -156,6 +156,12 @@ export const en: Wording = {
     cancel: 'Cancel',
     quitQuestion: '{n} session(s) are still running or waiting',
     quitDetail: 'Quitting stops every agent process. They come back the next time Switchboard starts (Claude / Codex keep their context).',
+    restored: 'The saved sessions and settings could not be used',
+    restoredDetail:
+      'Switchboard went back to the copy made when it last started, if there was one, so the latest changes may be missing. The unusable file is kept as switchboard.json.unreadable-… in {dir}.',
+    unsaved: 'Nothing will be saved until Switchboard is restarted',
+    unsavedDetail:
+      'switchboard.json in {dir} could not be read or copied. To leave it intact, changes made now are not saved. Close programs that may be using the file, then start Switchboard again.',
     trayShow: 'Show Switchboard',
     trayQuit: 'Quit',
   },

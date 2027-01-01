@@ -101,6 +101,8 @@ async function main() {
   shell.open();
   hub.reopenSaved();
   shell.refreshSummary();
+  if (vault.trouble === 'restored') shell.warn(say('shell.restored'), say('shell.restoredDetail', { dir: dataFolder }));
+  if (vault.trouble === 'unsaved') shell.warn(say('shell.unsaved'), say('shell.unsavedDetail', { dir: dataFolder }));
 }
 
 main().catch((err) => {
