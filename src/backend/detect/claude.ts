@@ -6,11 +6,27 @@ import { Tracker } from './tracker';
 const PROMPT_PREVIEW = 120;
 
 // Interrupting Claude, or turning down a permission with Esc, produces no hook event at all. Its terminal
-// output does tell: the title goes back to the resting glyph, or the transcript says "Interrupted".
+// output does tell: the title goes back to the resting glyph. In a permission dialog it may be resting already;
+// there, Claude's own sentence about the interruption counts as well. While Claude works that sentence proves
+// nothing: an older one may just be drawn again.
 // It is looked at only right after such a key, so nothing else is ever guessed from the output.
 const INTERRUPT_KEY = /^(\x1b|\x03)$/;
-const INTERRUPTED = /\x1b\][02];✳|Interrupted/;
+const RESTING_TITLE = /\x1b\][02];✳/;
+const INTERRUPTED = /Interrupted\s*·\s*What should Claude do/;
 const INTERRUPT_WINDOW_MS = 3000;
+/** Keys that answer a dialog: Enter, the number of a choice, Shift+Tab ("always allow"). */
+const ANSWER_KEY = /^([\r1-9]|\x1b\[Z)$/;
+
+/** Text as it reads on the screen: Claude moves the cursor instead of printing some of the spaces. */
+const readable = (output: string) => output.replace(/\x1b\[\d*C/g, ' ').replace(/\x1b\[[\d;:?<>=]*[a-zA-Z]/g, '');
+
+/** A tool that waits for the user, recognised by its name and what it was asked to do. */
+interface Waiting {
+  tool: string;
+  answered: boolean;
+}
+
+const callOf = (event: any) => JSON.stringify([event.tool_name, event.tool_input]);
 
 /**
  * Claude Code reports its own state through HTTP hooks, so nothing has to be guessed:
@@ -22,6 +38,8 @@ export class ClaudeTracker extends Tracker {
   /** Output since an interrupt key was pressed; null when none was, or it was too long ago. */
   private aftermath: string | null = null;
   private interruptedAt = 0;
+  /** What the user is being asked about, oldest first. Other tools may run, and end, in the meantime. */
+  private waiting: Waiting[] = [];
 
   private readonly reactions: Record<string, (event: any) => void> = {
     SessionStart: () => {
@@ -30,20 +48,22 @@ export class ClaudeTracker extends Tracker {
 
     UserPromptSubmit: (event) => {
       const said = String(event.prompt ?? '').split(/\s+/).filter(Boolean).join(' ');
+      this.waiting = [];
       this.prompt = said ? { kind: 'prompt', text: said.slice(0, PROMPT_PREVIEW) } : null;
       this.port.report('working', this.prompt, true);
     },
 
     PreToolUse: (event) => {
-      if (event.tool_name === 'AskUserQuestion') this.port.report('blocked', keyed('note.asking'), true);
-      else if (this.port.view.phase !== 'blocked') this.port.report('working');
+      if (event.tool_name === 'AskUserQuestion') {
+        this.waitFor(event);
+        this.port.report('blocked', keyed('note.asking'), true);
+      } else if (this.port.view.phase !== 'blocked') this.port.report('working');
     },
 
-    PostToolUse: () => {
-      this.port.report('working', this.noteAfterBlock());
-    },
+    PostToolUse: (event) => this.toolEnded(event),
 
     PermissionRequest: (event) => {
+      this.waitFor(event);
       const note =
         event.tool_name === 'AskUserQuestion'
           ? keyed('note.asking')
@@ -67,12 +87,11 @@ export class ClaudeTracker extends Tracker {
 
     // A tool that was approved and then failed: Claude carries on, unless the user cut it short.
     PostToolUseFailure: (event) => {
-      this.port.report(event.is_interrupt === true ? 'finished' : 'working', this.noteAfterBlock());
+      if (event.is_interrupt === true) this.turnEnded();
+      else this.toolEnded(event);
     },
 
-    Stop: () => {
-      this.port.report('finished', this.noteAfterBlock());
-    },
+    Stop: () => this.turnEnded(),
   };
 
   resumable() {
@@ -96,6 +115,10 @@ export class ClaudeTracker extends Tracker {
   }
 
   typed(data: string) {
+    if (ANSWER_KEY.test(data)) {
+      const asked = this.waiting.find((call) => !call.answered);
+      if (asked) asked.answered = true;
+    }
     if (!INTERRUPT_KEY.test(data) || !this.engaged()) return;
     this.aftermath = '';
     this.interruptedAt = Date.now();
@@ -105,9 +128,9 @@ export class ClaudeTracker extends Tracker {
     if (this.aftermath === null) return;
     this.aftermath += chunk;
     if (Date.now() - this.interruptedAt > INTERRUPT_WINDOW_MS) this.aftermath = null;
-    else if (INTERRUPTED.test(this.aftermath)) {
+    else if (RESTING_TITLE.test(this.aftermath) || (this.port.view.phase === 'blocked' && INTERRUPTED.test(readable(this.aftermath)))) {
       this.aftermath = null;
-      if (this.engaged()) this.port.report('finished', this.noteAfterBlock());
+      if (this.engaged()) this.turnEnded();
     }
   }
 
@@ -115,6 +138,28 @@ export class ClaudeTracker extends Tracker {
     if (!event || typeof event !== 'object') return;
     this.rememberConversation(event);
     this.reactions[String(event.hook_event_name ?? '')]?.(event);
+  }
+
+  private waitFor(event: any) {
+    const tool = callOf(event);
+    if (!this.waiting.some((call) => call.tool === tool && !call.answered)) this.waiting.push({ tool, answered: false });
+  }
+
+  /**
+   * Claude goes on, unless another tool still waits for the user. One that was answered does not count as
+   * waiting although its own end was not seen: a refused tool has none, and an approved one may have been edited.
+   */
+  private toolEnded(event: any) {
+    const own = this.waiting.findIndex((call) => call.tool === callOf(event));
+    if (own >= 0) this.waiting.splice(own, 1);
+    if (this.waiting.some((call) => !call.answered)) return;
+    this.waiting = [];
+    this.port.report('working', this.noteAfterBlock());
+  }
+
+  private turnEnded() {
+    this.waiting = [];
+    this.port.report('finished', this.noteAfterBlock());
   }
 
   /** Claude's session id and transcript change after /clear; keep them current for the next --resume. */
