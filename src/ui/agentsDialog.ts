@@ -1,4 +1,4 @@
-import { CUSTOM_AGENT_TEMPLATE, MIN_SETTLE_MS, type AgentSpec } from '../common/model';
+import { CUSTOM_AGENT_TEMPLATE, MAX_SETTLE_MS, MIN_SETTLE_MS, type AgentSpec } from '../common/model';
 import { agentOf, backend, noteText, refreshAgents, state, t } from './app';
 import { byId, make } from './dom';
 
@@ -119,7 +119,9 @@ export class AgentsDialog {
         return this.refuse(inputs.pattern, t('agents.badPattern', { why: err.message }));
       }
       settleMs = Number(inputs.settle.value); // 0 when empty or not a number
-      if (!(settleMs >= MIN_SETTLE_MS)) return this.refuse(inputs.settle, t('agents.badSettle', { min: MIN_SETTLE_MS }));
+      if (!(settleMs >= MIN_SETTLE_MS && settleMs <= MAX_SETTLE_MS)) {
+        return this.refuse(inputs.settle, t('agents.badSettle', { min: MIN_SETTLE_MS, max: MAX_SETTLE_MS }));
+      }
     }
 
     const spec: AgentSpec = {

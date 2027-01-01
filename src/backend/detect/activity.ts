@@ -1,4 +1,5 @@
 import { keyed } from '../../common/locale';
+import { MAX_SETTLE_MS } from '../../common/model';
 import { EscapeScanner, type TermSignal } from '../terminal/escape';
 import { Tracker, type SessionPort } from './tracker';
 
@@ -97,7 +98,7 @@ export class ActivityTracker extends Tracker {
     this.settle = setTimeout(() => {
       this.settle = null;
       this.wentQuiet();
-    }, Math.max(0, this.port.spec.settleMs));
+    }, Math.min(MAX_SETTLE_MS, Math.max(0, this.port.spec.settleMs)));
   }
 
   private wentQuiet() {

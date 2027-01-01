@@ -94,7 +94,7 @@ export const en: Wording = {
     stateFound: '✓ Found: {path}',
     stateMissing: '⚠ "{exe}" is not in PATH',
     badPattern: '"Waiting" keywords: not a valid regex. Correct it or clear the field. ({why})',
-    badSettle: 'Silence before a turn counts as finished: enter a number of at least {min}.',
+    badSettle: 'Silence before a turn counts as finished: enter a number from {min} to {max}.',
     needExe: 'Command: enter an executable name or a full path.',
     confirmRemove: 'Delete "{name}"?',
   },

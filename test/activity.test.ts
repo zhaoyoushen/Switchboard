@@ -46,3 +46,14 @@ test('Enter with nothing but an echo leaves the lamp alone', (t) => {
   t.mock.timers.tick(5000);
   assert.equal(view.phase, 'idle');
 });
+
+test('D20: a saved silence beyond what a timer can wait counts as an hour, not as none', (t) => {
+  const { view, tracker } = tracked(t, { settleMs: 2_147_484_000 });
+  tracker.typed('\r');
+  t.mock.timers.tick(300);
+  tracker.output('working');
+  t.mock.timers.tick(3_599_000);
+  assert.equal(view.phase, 'working');
+  t.mock.timers.tick(2000);
+  assert.equal(view.phase, 'finished');
+});

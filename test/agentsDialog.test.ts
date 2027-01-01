@@ -41,14 +41,14 @@ class FakeElement {
 const bridge = { call: async (_name: string, _arg: unknown): Promise<unknown> => undefined };
 
 /** The dialog, open on agent `id`, with the real main-process code behind it. */
-async function openDialog(id: string, locale: 'zh' | 'en' = 'en') {
+async function openDialog(id: string, locale: 'zh' | 'en' = 'en', saved: Partial<Prefs> = {}) {
   const elements = new Map<string, FakeElement>();
   const element = (name: string) => {
     if (!PAGE.includes(`id="${name}"`)) return null;
     if (!elements.has(name)) elements.set(name, new FakeElement());
     return elements.get(name)!;
   };
-  let prefs: Prefs = { ...structuredClone(DEFAULT_PREFS), locale };
+  let prefs: Prefs = { ...structuredClone(DEFAULT_PREFS), ...saved, locale };
   const saves: AgentSpec[] = [];
   const answers: Record<string, (arg: any) => unknown> = {
     'prefs.get': () => prefs,
@@ -116,6 +116,7 @@ const REFUSED: [field: string, value: string, zh: RegExp, en: RegExp][] = [
   ['settle', '499', /^安静多久.*500/, /^Silence.*500/],
   ['settle', '', /^安静多久.*500/, /^Silence.*500/],
   ['settle', '-1000', /^安静多久.*500/, /^Silence.*500/],
+  ['settle', '3600001', /^安静多久.*3600000/, /^Silence.*3600000/],
 ];
 for (const [name, value, zh, en] of REFUSED) {
   for (const [locale, wording] of [['zh', zh], ['en', en]] as const) {
@@ -130,3 +131,16 @@ for (const [name, value, zh, en] of REFUSED) {
     });
   }
 }
+
+test('D20: a silence of an hour is accepted; a longer one saved earlier stays as it is until the agent is edited', async () => {
+  const own = await openDialog('codex');
+  own.field('settle').value = '3600000';
+  await own.save();
+  assert.equal(own.stored('codex').settleMs, 3_600_000);
+
+  const old = await openDialog('codex', 'en', { stockTweaks: { codex: { settleMs: 2_147_484_000 } } });
+  assert.equal(old.field('settle').value, '2147484000');
+  await old.save();
+  assert.match(old.problem(), /3600000/);
+  assert.equal(old.stored('codex').settleMs, 2_147_484_000);
+});

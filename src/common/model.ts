@@ -86,6 +86,9 @@ export const CUSTOM_AGENT_TEMPLATE: Omit<AgentSpec, 'id' | 'label' | 'exe'> = {
 
 /** The shortest silence that may count as the end of a turn. */
 export const MIN_SETTLE_MS = 500;
+/** And the longest, an hour. (Beyond 2^31 ms a timer would fire at once.) */
+export const MAX_SETTLE_MS = 3_600_000;
+
 /** A whole id, or one cut short with dots. Some versions draw a spinner behind it. */
 const THREAD_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-(?:[0-9a-f]{12}|[0-9a-f]{1,11}(?=\.{3}))(?=\.{0,3}(?: [^\p{L}\p{N}]+)?$)/iu;
 
