@@ -1,0 +1,43 @@
+import assert from 'node:assert/strict';
+import Module from 'node:module';
+import { test } from 'node:test';
+import type * as ShellModule from '../src/backend/shell';
+import type { StateTrouble } from '../src/backend/state';
+import { translate } from '../src/common/locale';
+
+const boxes: any[] = [];
+const loader = Module as unknown as { _load(request: string, ...rest: unknown[]): unknown };
+const load = loader._load;
+loader._load = function (this: unknown, request: string, ...rest: unknown[]) {
+  if (request !== 'electron') return load.call(this, request, ...rest);
+  return { dialog: { showMessageBox: (...args: unknown[]) => (boxes.push(args), new Promise(() => {})) } };
+};
+const { Shell }: typeof ShellModule = require('../src/backend/shell');
+
+const file = '/data/switchboard.json';
+const keptAs = `${file}.unreadable-17`;
+const source = `${file}.bak`;
+const cases: [what: string, trouble: StateTrouble, zh: RegExp[], en: RegExp[]][] = [
+  ['restored', { file, why: 'unusable', keptAs, source }, [/较早的备份恢复/, /无法识别/, /已经缺失/, /另存为/], [/restored from an earlier copy/, /could not be understood/, /are missing/, /was kept as/]],
+  ['no copy', { file, why: 'unusable', keptAs, source: null }, [/无法载入/, /没有可用的备份.*空的/, /另存为/], [/could not be loaded/, /no earlier copy.*empty/, /was kept as/]],
+  ['unreadable', { file, why: 'unreadable', keptAs: null, source }, [/不会保存/, /打不开/, /都会丢失/, /仍在原处，没有改动/], [/will not be saved/, /could not be opened/, /will be gone/, /has not been changed/]],
+  ['not kept, no copy', { file, why: 'unusable', keptAs: null, source: null }, [/不会保存/, /没能另存/, /一开始是空的/, /仍在原处/], [/will not be saved/, /could not be copied/, /starts out empty/, /still in its place/]],
+];
+
+for (const [what, trouble, zh, en] of cases) {
+  for (const [locale, expected] of [['zh', zh], ['en', en]] as const) {
+    test(`the message says what happened, what it means and where the file is: ${what}, ${locale}`, () => {
+      const shell = new Shell({ locale: () => locale, say: (key, vars) => translate(locale, key, vars), alertsOn: () => false, sessions: () => [] });
+      shell.tellStateTrouble(trouble);
+      const [{ message, detail, signal }] = boxes.at(-1);
+      const text = `${message}\n${detail}`;
+      for (const part of expected) assert.match(text, part);
+      const lines = text.split('\n');
+      assert.ok(lines.includes(trouble.keptAs ?? trouble.file)); // the whole path, on a line of its own
+      assert.equal(lines.includes(source), trouble.source !== null);
+      assert.doesNotMatch(text, /[{}…]|如果有|if there/);
+      shell.dispose();
+      assert.equal(signal.aborted, true);
+    });
+  }
+}

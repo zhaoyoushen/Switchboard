@@ -15,9 +15,9 @@ const inert: any = new Proxy(function () {}, {
 
 /**
  * Runs the real entry point, src/backend/index.ts, on stand-ins for Electron and node-pty, with two saved
- * sessions. It can be loaded once per test process, so each file using this has one test.
+ * sessions unless `prepare` arranges the data folder differently. It can be loaded once per test process, so each file using this has one test.
  */
-export async function boot(t: TestContext, platform: NodeJS.Platform, env: Record<string, string> = {}) {
+export async function boot(t: TestContext, platform: NodeJS.Platform, env: Record<string, string> = {}, prepare?: (file: string) => void) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'swb-start-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   t.mock.method(console, 'error', () => {});
@@ -26,6 +26,7 @@ export async function boot(t: TestContext, platform: NodeJS.Platform, env: Recor
   const saved = (id: string) => ({ id, agent: 'x', title: id, dir: process.cwd(), born: 1 });
   // No language yet: the first thing the app does is pick one, which leaves something to save.
   fs.writeFileSync(file, JSON.stringify({ schema: 2, prefs: { userAgents: [agent] }, sessions: [saved('one'), saved('two')] }));
+  prepare?.(file);
   withEnv(t, { SWB_USER_DATA: undefined, ...env });
   pretend(t, platform);
 
@@ -41,7 +42,29 @@ export async function boot(t: TestContext, platform: NodeJS.Platform, env: Recor
     quit: () => calls.push('quit'),
     exit: () => calls.push('exit'),
   });
-  const electron = new Proxy({ app }, { get: (target, name) => (name === 'app' ? target.app : inert) });
+
+  /** Message boxes shown so far. Each stays open until `dismiss` is called or its signal says so. */
+  const boxes: { args: any[]; open: boolean; dismiss(): void }[] = [];
+  const dialog = {
+    showErrorBox: (_title: string, text: string) => calls.push(`error ${text}`),
+    showMessageBox: (...args: any[]) =>
+      new Promise((resolve) => {
+        const box = { args, open: true, dismiss: () => ((box.open = false), resolve({ response: 0 })) };
+        boxes.push(box);
+        args.at(-1).signal?.addEventListener('abort', box.dismiss);
+      }),
+  };
+  const handlers = new Map<string, (...args: unknown[]) => unknown>();
+  const listen = (name: string, handler: (...args: unknown[]) => unknown) => void handlers.set(name, handler);
+  /** What the page does to call the app. */
+  const call = async (name: string, ...args: unknown[]): Promise<any> => handlers.get(name)!({}, ...args);
+  let windows = 0;
+  const BrowserWindow = function () {
+    windows++;
+    return inert;
+  };
+  const real: Record<string | symbol, unknown> = { app, dialog, BrowserWindow, ipcMain: { handle: listen, on: listen } };
+  const electron = new Proxy(real, { get: (target, name) => target[name] ?? inert });
 
   /** Process ids of the agents that are running. They end only when a test removes them. */
   const agents = new Set<number>();
@@ -49,7 +72,7 @@ export async function boot(t: TestContext, platform: NodeJS.Platform, env: Recor
     spawn: () => {
       const pid = 1_000_000_000 + agents.size;
       agents.add(pid);
-      return { pid, onData: () => {}, onExit: () => {}, write: () => {}, resize: () => {}, kill: () => calls.push('end') };
+      return { pid, onData: () => {}, onExit: () => {}, write: (data: string) => calls.push(`typed ${data}`), resize: () => {}, kill: () => calls.push('end') };
     },
   };
   t.mock.method(process, 'kill', (target: number, signal: unknown) => {
@@ -65,7 +88,8 @@ export async function boot(t: TestContext, platform: NodeJS.Platform, env: Recor
     return request === 'node-pty' ? pty : load.call(this, request, ...rest);
   });
   require('../src/backend/index');
-  for (let waited = 0; agents.size < 2 && waited < 5000; waited += 5) await pause(5);
+  for (let waited = 0; !windows && waited < 5000; waited += 5) await pause(5);
+  await pause(20); // whatever start-up does once the window is there
 
   let held = 0;
   const quit = () => void app.emit('will-quit', { preventDefault: () => held++ });
@@ -74,7 +98,7 @@ export async function boot(t: TestContext, platform: NodeJS.Platform, env: Recor
     agents.clear();
     quit();
   });
-  return { calls, agents, quit, held: () => held, savedLocale: () => JSON.parse(fs.readFileSync(file, 'utf8')).prefs.locale };
+  return { calls, agents, boxes, call, file, windows: () => windows, quit, held: () => held, savedLocale: () => JSON.parse(fs.readFileSync(file, 'utf8')).prefs.locale };
 }
 
 export const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));

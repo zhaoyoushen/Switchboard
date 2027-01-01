@@ -27,6 +27,7 @@ test('what was saved comes back', (t) => {
   const { dir } = folder(t);
   stored(dir);
   const again = new Vault(dir);
+  assert.equal(again.trouble, null);
   assert.deepEqual(again.sessions, [session]);
   assert.equal(again.prefs.alerts, false);
 });
@@ -51,6 +52,7 @@ test('without such a copy the damaged file is still kept', (t) => {
   fs.writeFileSync(file, '');
   const vault = new Vault(dir);
   assert.deepEqual(vault.sessions, []);
+  assert.equal(vault.trouble?.source, null);
   vault.close();
   assert.equal(asideFiles().length, 1);
 });
@@ -109,7 +111,8 @@ test('what was brought back from the copy is saved at once', (t) => {
   stored(dir);
   new Vault(dir);
   fs.writeFileSync(file, '{bad');
-  assert.equal(new Vault(dir).trouble, 'restored'); // and then the app is killed, without another save
+  const { trouble } = new Vault(dir); // and then the app is killed, without another save
+  assert.deepEqual(trouble, { file, why: 'unusable', keptAs: path.join(dir, asideFiles()[0]), source: `${file}.bak` });
   const next = new Vault(dir);
   assert.deepEqual(next.sessions, [session]);
   assert.equal(next.trouble, null);
@@ -139,7 +142,7 @@ test('a file that cannot be read is not taken for a damaged one, and is left alo
   const reading = failing(t, 'readFileSync', 'EACCES', ([from]) => from === file);
   const vault = new Vault(dir);
   reading.mock.restore();
-  assert.equal(vault.trouble, 'unsaved');
+  assert.deepEqual(vault.trouble, { file, why: 'unreadable', keptAs: null, source: `${file}.bak` });
   assert.deepEqual(vault.sessions, [session]); // from the copy
   vault.dropSession('s1');
   vault.close();
@@ -154,13 +157,14 @@ test('an unusable file that cannot be copied is renamed; when that fails too it 
   failing(t, 'copyFileSync', 'EPERM', aside);
   const renaming = failing(t, 'renameSync', 'EPERM', aside);
   const vault = new Vault(dir);
-  assert.equal(vault.trouble, 'unsaved');
+  assert.deepEqual(vault.trouble, { file, why: 'unusable', keptAs: null, source: null });
   vault.putSession(session);
   vault.close();
   assert.equal(fs.readFileSync(file, 'utf8'), '{bad');
 
   renaming.mock.restore();
-  assert.equal(new Vault(dir).trouble, 'restored');
+  const { trouble } = new Vault(dir);
+  assert.deepEqual(trouble, { file, why: 'unusable', keptAs: path.join(dir, asideFiles()[0]), source: null });
   assert.equal(fs.readFileSync(path.join(dir, asideFiles()[0]), 'utf8'), '{bad');
 });
 
@@ -172,4 +176,17 @@ test('fields of the wrong kind in an agent are left out, one by one', (t) => {
   const { prefs } = new Vault(dir);
   assert.deepEqual(prefs.stockTweaks, { claude: { baseArgs: '-v' } });
   assert.deepEqual(prefs.userAgents, [{ id: 'a', label: 'A', exe: 'a', future: 1 }]);
+});
+
+test('a first start has no trouble to tell of', (t) => {
+  const { dir } = folder(t);
+  assert.equal(new Vault(dir, [path.join(dir, 'state.json')]).trouble, null);
+});
+
+test('what an earlier version left is named when it takes the place of a damaged file', (t) => {
+  const { dir, file } = folder(t);
+  const old = path.join(dir, 'state.json');
+  fs.writeFileSync(old, JSON.stringify({ sessions: [{ id: 'a', name: 'n', cwd: '/x' }] }));
+  fs.writeFileSync(file, '{bad');
+  assert.equal(new Vault(dir, [old]).trouble?.source, old);
 });

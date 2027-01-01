@@ -15,6 +15,17 @@ export interface SavedSession {
   extraArgs: string;
 }
 
+/** A state file that was there but of no use, and what was done about it. All names are full paths. */
+export interface StateTrouble {
+  file: string;
+  /** unusable: damaged or written by a newer version · unreadable: it could not be read at all */
+  why: 'unusable' | 'unreadable';
+  /** Where the file was kept; null when it stays where it is, untouched, and nothing is saved in this run. */
+  keptAs: string | null;
+  /** The earlier file the sessions and settings were taken from; null when there was none. */
+  source: string | null;
+}
+
 const SCHEMA = 2;
 const FILE_NAME = 'switchboard.json';
 const WRITE_DELAY_MS = 250;
@@ -81,8 +92,8 @@ export class Vault {
   private timer: NodeJS.Timeout | null = null;
   private sealed = false;
   private readonly file: string;
-  /** What the user should know about this start: an earlier state was brought back, or nothing will be saved. */
-  readonly trouble: 'restored' | 'unsaved' | null = null;
+  /** Set when there was a state file and it was of no use: the user should be told. */
+  readonly trouble: StateTrouble | null = null;
 
   /** @param olderFiles state files of earlier versions, tried in order when no current file exists */
   constructor(folder: string, olderFiles: string[] = []) {
@@ -97,12 +108,13 @@ export class Vault {
       return;
     }
     if (found.why !== 'missing') {
-      const kept = found.why === 'unusable' && this.keepAside();
-      this.sealed = !kept;
-      this.trouble = kept ? 'restored' : 'unsaved';
+      const keptAs = found.why === 'unusable' ? this.keepAside() : null;
+      this.sealed = !keptAs;
+      this.trouble = { file: this.file, why: found.why, keptAs, source: null };
       const earlier = readDisk(backup).disk;
       if (earlier) {
         this.adopt(earlier.prefs, earlier.sessions);
+        this.trouble.source = backup;
         olderFiles = [];
       }
     }
@@ -111,6 +123,7 @@ export class Vault {
       if (!old) continue;
       const converted = convertV1(old);
       this.adopt(converted.prefs, converted.sessions);
+      if (this.trouble) this.trouble.source = candidate;
       this.writeNow();
       break;
     }
@@ -171,14 +184,14 @@ export class Vault {
     }, WRITE_DELAY_MS);
   }
 
-  /** Copy rather than rename, so that there is a state file at every moment. */
-  private keepAside(): boolean {
+  /** The new name, or null when it could not be kept. Copied rather than renamed, so that there is a state file at every moment. */
+  private keepAside(): string | null {
     const aside = `${this.file}.unreadable-${Date.now()}`;
     console.error(`[vault] ${FILE_NAME} cannot be used; keeping it as ${path.basename(aside)}`);
-    return (
+    const kept =
       attempt('copy the unusable state', () => fs.copyFileSync(this.file, aside)) ||
-      attempt('rename the unusable state', () => fs.renameSync(this.file, aside))
-    );
+      attempt('rename the unusable state', () => fs.renameSync(this.file, aside));
+    return kept ? aside : null;
   }
 
   private adopt(prefs: unknown, sessions: unknown) {

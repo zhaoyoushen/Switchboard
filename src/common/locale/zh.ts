@@ -147,6 +147,24 @@ export const zh = {
     codex: 'npm i -g @openai/codex，然后运行一次 codex 登录',
   },
 
+  state: {
+    ok: '知道了',
+    restored: '已用较早的备份恢复会话和设置',
+    empty: '无法载入保存的会话和设置',
+    unsaved: '这次运行中的改动不会保存',
+    whyUnusable: '发生了什么：保存会话和设置的文件无法识别，可能已经损坏，也可能是由更新版本的 Switchboard 写入的。',
+    whyNotKept: '发生了什么：保存会话和设置的文件无法识别，也没能另存一份。',
+    whyUnreadable: '发生了什么：保存会话和设置的文件打不开，可能正被其他程序占用，也可能没有读取权限。',
+    effectRestored: '影响：这份备份之后新建的会话和改过的设置已经缺失。使用的备份是：\n{source}',
+    effectEmpty: '影响：没有可用的备份，所以会话列表是空的，设置也恢复成了默认值。',
+    effectUnsavedCopy:
+      '影响：可以照常使用，但现在新建的会话和改动的设置，退出后都会丢失。这样做是为了保护原文件。排除问题并重新启动 Switchboard 后，就能正常保存。现在显示的内容来自较早的备份：\n{source}',
+    effectUnsavedEmpty:
+      '影响：可以照常使用，但现在新建的会话和改动的设置，退出后都会丢失。这样做是为了保护原文件。排除问题并重新启动 Switchboard 后，就能正常保存。没有可用的备份，所以会话列表一开始是空的。',
+    keptAs: '原文件已另存为：\n{path}',
+    untouched: '原文件仍在原处，没有改动：\n{path}',
+  },
+
   shell: {
     blockedTitle: '🟡 {name} 需要你处理',
     blockedBody: '等待回答或授权',
@@ -156,10 +174,6 @@ export const zh = {
     cancel: '取消',
     quitQuestion: '还有 {n} 个会话正在运行或等待处理',
     quitDetail: '退出会结束所有 agent 进程。下次打开 Switchboard 时会自动恢复这些会话（Claude / Codex 会恢复上下文）。',
-    restored: '保存的会话和设置无法使用',
-    restoredDetail: '已改用上次启动时的备份（如果有），最近的改动可能缺失。无法使用的文件已保留为 {dir} 中的 switchboard.json.unreadable-…。',
-    unsaved: '重新启动 Switchboard 之前，任何改动都不会保存',
-    unsavedDetail: '{dir} 中的 switchboard.json 无法读取或复制。为了不损坏它，这次运行的改动不会保存。请关闭可能占用该文件的程序，然后重新启动 Switchboard。',
     trayShow: '显示 Switchboard',
     trayQuit: '退出',
   },

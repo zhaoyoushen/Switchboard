@@ -147,6 +147,24 @@ export const en: Wording = {
     codex: 'npm i -g @openai/codex, then run codex once to sign in',
   },
 
+  state: {
+    ok: 'OK',
+    restored: 'Your sessions and settings were restored from an earlier copy',
+    empty: 'Your saved sessions and settings could not be loaded',
+    unsaved: 'Changes made this time will not be saved',
+    whyUnusable: 'What happened: the file with your sessions and settings could not be understood. It may be damaged, or written by a newer version of Switchboard.',
+    whyNotKept: 'What happened: the file with your sessions and settings could not be understood, and it could not be copied to a safe place either.',
+    whyUnreadable: 'What happened: the file with your sessions and settings could not be opened. Another program may be using it, or you may not have permission to read it.',
+    effectRestored: 'What this means: sessions you added and settings you changed after that copy was made are missing. The copy used is:\n{source}',
+    effectEmpty: 'What this means: there was no earlier copy to use, so the session list is empty and the settings are back to their defaults.',
+    effectUnsavedCopy:
+      'What this means: you can use Switchboard, but sessions you add and settings you change now will be gone once you quit. This protects the original file. To save again, fix the problem and restart Switchboard. What you see now comes from an earlier copy:\n{source}',
+    effectUnsavedEmpty:
+      'What this means: you can use Switchboard, but sessions you add and settings you change now will be gone once you quit. This protects the original file. To save again, fix the problem and restart Switchboard. There was no earlier copy to use, so the session list starts out empty.',
+    keptAs: 'The original file was kept as:\n{path}',
+    untouched: 'The original file is still in its place and has not been changed:\n{path}',
+  },
+
   shell: {
     blockedTitle: '🟡 {name} needs you',
     blockedBody: 'Waiting for an answer or approval',
@@ -156,12 +174,6 @@ export const en: Wording = {
     cancel: 'Cancel',
     quitQuestion: '{n} session(s) are still running or waiting',
     quitDetail: 'Quitting stops every agent process. They come back the next time Switchboard starts (Claude / Codex keep their context).',
-    restored: 'The saved sessions and settings could not be used',
-    restoredDetail:
-      'Switchboard went back to the copy made when it last started, if there was one, so the latest changes may be missing. The unusable file is kept as switchboard.json.unreadable-… in {dir}.',
-    unsaved: 'Nothing will be saved until Switchboard is restarted',
-    unsavedDetail:
-      'switchboard.json in {dir} could not be read or copied. To leave it intact, changes made now are not saved. Close programs that may be using the file, then start Switchboard again.',
     trayShow: 'Show Switchboard',
     trayQuit: 'Quit',
   },

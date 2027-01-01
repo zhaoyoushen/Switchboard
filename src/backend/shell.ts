@@ -3,6 +3,7 @@ import path from 'node:path';
 import type { Feeds } from '../common/ipc';
 import { renderNote, type Locale, type TextKey, type Vars } from '../common/locale';
 import { isBusy, isCalm, type Phase, type SessionView } from '../common/model';
+import type { StateTrouble } from './state';
 import { disc, type Hue } from './trayIcon';
 
 const APP_NAME = 'Switchboard';
@@ -30,6 +31,8 @@ export class Shell {
   private tray: Tray | null = null;
   private leaving = false;
   private asking = false;
+  /** Takes down what is still on the screen when the app quits. */
+  private readonly notices = new AbortController();
 
   constructor(private readonly services: ShellServices) {}
 
@@ -51,6 +54,7 @@ export class Shell {
   }
 
   dispose() {
+    this.notices.abort();
     this.tray?.destroy();
     this.tray = null;
   }
@@ -60,9 +64,22 @@ export class Shell {
     if (window && !window.isDestroyed() && !window.webContents.isCrashed()) window.webContents.send(name, ...args);
   }
 
-  /** Say something the user should know, without holding anything up. */
-  warn(message: string, detail: string) {
-    if (this.window) void dialog.showMessageBox(this.window, { type: 'warning', title: APP_NAME, message, detail });
+  /**
+   * Say what became of the saved sessions and settings. The box belongs to no window: with a parent it would
+   * be modal, and the sessions could not be used while it is open.
+   */
+  tellStateTrouble({ file, why, keptAs, source }: StateTrouble) {
+    const { say } = this.services;
+    const outcome = keptAs ? (source ? 'Restored' : 'Empty') : source ? 'UnsavedCopy' : 'UnsavedEmpty';
+    const detail = [
+      say(why === 'unreadable' ? 'state.whyUnreadable' : keptAs ? 'state.whyUnusable' : 'state.whyNotKept'),
+      say(`state.effect${outcome}`, { source: source ?? '' }),
+      keptAs ? say('state.keptAs', { path: keptAs }) : say('state.untouched', { path: file }),
+    ];
+    const message = say(keptAs ? (source ? 'state.restored' : 'state.empty') : 'state.unsaved');
+    dialog
+      .showMessageBox({ type: 'warning', title: APP_NAME, message, detail: detail.join('\n\n'), buttons: [say('state.ok')], signal: this.notices.signal })
+      .catch((err) => console.error('[window] could not show a notice', err));
   }
 
   reveal() {

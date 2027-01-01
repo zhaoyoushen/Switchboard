@@ -4,9 +4,10 @@ import { boot, pause } from './entry';
 
 test('linux: start-up leaves the AppImage environment; quitting saves, then waits for the agents', async (t) => {
   const mount = { APPIMAGE: '/opt/S.AppImage', APPDIR: '/tmp/.mount_S', LD_LIBRARY_PATH: '/tmp/.mount_S/usr/lib' };
-  const { calls, agents, quit, held, savedLocale } = await boot(t, 'linux', mount);
+  const { calls, agents, quit, held, savedLocale, boxes } = await boot(t, 'linux', mount);
   for (const name of Object.keys(mount)) assert.equal(process.env[name], undefined);
   assert.equal(agents.size, 2);
+  assert.equal(boxes.length, 0); // an ordinary start has nothing to tell
 
   quit();
   assert.equal(savedLocale(), 'en'); // written before anything is waited for
