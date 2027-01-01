@@ -15,15 +15,23 @@ export interface SavedSession {
   extraArgs: string;
 }
 
-/** A start without a state file that could be used, and what was done about it. All names are full paths. */
+/**
+ * A start without a state file that could be used, and what was done about it; or a file that could not be
+ * written later on. All names are full paths.
+ */
 export interface StateTrouble {
   file: string;
-  /** unusable: damaged or from a newer version · unreadable: cannot be read at all · missing: gone, though a copy is there */
-  why: 'unusable' | 'unreadable' | 'missing';
+  /**
+   * unusable: damaged or from a newer version · unreadable: cannot be read at all · missing: gone, though a copy is
+   * there · unwritable: sound, but changes do not get into it
+   */
+  why: 'unusable' | 'unreadable' | 'missing' | 'unwritable';
   /** Where an unusable file was kept; null when there is no such copy. */
   keptAs: string | null;
   /** The earlier file the sessions and settings were taken from; null when there was none. */
   source: string | null;
+  /** An earlier file that is there but cannot be read either. */
+  unreadCopy?: string;
   /** off: nothing is written in this run, to protect the file · failing: writing was tried and did not work */
   saving: 'on' | 'off' | 'failing';
 }
@@ -31,6 +39,8 @@ export interface StateTrouble {
 const SCHEMA = 2;
 const FILE_NAME = 'switchboard.json';
 const WRITE_DELAY_MS = 250;
+/** How soon writing is tried again after it failed. */
+const RETRY_MS = 15_000;
 
 interface Disk {
   schema: number;
@@ -86,7 +96,8 @@ const text = (value: unknown, fallback = '') => (typeof value === 'string' ? val
  *
  * A file that cannot be used (damaged, or written by a newer version) is copied to another name before
  * anything is written, and the copy made at the last good start takes its place. When it cannot be copied, or
- * cannot even be read, nothing is written at all: the file may hold more than we know.
+ * cannot even be read, nothing is written at all: the file may hold more than we know. The same goes for a copy
+ * that is needed but cannot be read: whatever is written now would take its place at the next start.
  * The copy of the last good start is replaced only by a state that was read successfully.
  */
 export class Vault {
@@ -97,10 +108,13 @@ export class Vault {
   private readonly file: string;
   /** Set when the state file was of no use, or gone: the user should be told. */
   readonly trouble: StateTrouble | null = null;
+  /** The latest attempt to write failed. The user is told once, and again only after it has worked in between. */
+  private failing = false;
+  private onFailing: ((trouble: StateTrouble) => void) | null = null;
 
   /** @param olderFiles state files of earlier versions, tried in order when no current file exists */
   constructor(folder: string, olderFiles: string[] = []) {
-    fs.mkdirSync(folder, { recursive: true });
+    attempt('make the data folder', () => fs.mkdirSync(folder, { recursive: true }));
     this.file = path.join(folder, FILE_NAME);
 
     const backup = `${this.file}.bak`;
@@ -115,7 +129,13 @@ export class Vault {
       return;
     }
 
-    const earlier = readDisk(backup).disk;
+    const copy = readDisk(backup);
+    if (!copy.disk && copy.why === 'unreadable') {
+      this.sealed = true;
+      this.trouble = { file: this.file, why: found.why, keptAs: null, source: null, unreadCopy: backup, saving: 'off' };
+      return;
+    }
+    const earlier = copy.disk;
     if (found.why !== 'missing' || earlier) {
       const keptAs = found.why === 'unusable' ? this.keepAside() : null;
       this.sealed = found.why !== 'missing' && !keptAs;
@@ -132,11 +152,17 @@ export class Vault {
       break;
     }
     // at once: the next start must find this, not the unusable file again
-    const saved = !(this.trouble || source) || attempt('save', () => this.writeNow());
+    if (this.trouble || source) this.save();
     if (this.trouble) {
       this.trouble.source = source;
-      if (!saved) this.trouble.saving = 'failing';
+      if (this.failing) this.trouble.saving = 'failing';
     }
+  }
+
+  /** `listener` is called when changes stop getting into the file. What `trouble` says already is not repeated. */
+  watchSaving(listener: (trouble: StateTrouble) => void) {
+    this.onFailing = listener;
+    if (this.failing && this.trouble?.saving !== 'failing') this.tellFailing();
   }
 
   get prefs(): Prefs {
@@ -170,6 +196,7 @@ export class Vault {
   close() {
     attempt('save', () => this.writeNow());
     this.sealed = true;
+    if (this.timer) clearTimeout(this.timer);
   }
 
   /** Write immediately. */
@@ -184,12 +211,25 @@ export class Vault {
     fs.renameSync(scratch, this.file);
   }
 
-  private touch() {
+  private touch(delay = WRITE_DELAY_MS) {
     if (this.sealed) return;
     this.timer ??= setTimeout(() => {
       this.timer = null;
-      attempt('save', () => this.writeNow());
-    }, WRITE_DELAY_MS);
+      this.save();
+    }, delay);
+  }
+
+  /** Write, and keep trying when that fails. */
+  private save() {
+    const worked = attempt('save', () => this.writeNow());
+    const news = !worked && !this.failing;
+    this.failing = !worked;
+    if (!worked) this.touch(RETRY_MS);
+    if (news) this.tellFailing();
+  }
+
+  private tellFailing() {
+    this.onFailing?.({ file: this.file, why: 'unwritable', keptAs: null, source: null, saving: 'failing' });
   }
 
   /**

@@ -248,3 +248,77 @@ test('what an earlier version left is named when it takes the place of a damaged
   fs.writeFileSync(file, '{bad');
   assert.equal(new Vault(dir, [old]).trouble?.source, old);
 });
+
+test('D4: when changes stop getting into the file the user is told once, and saving goes on by itself', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { dir, file } = folder(t);
+  stored(dir);
+  const vault = new Vault(dir);
+  const told: unknown[] = [];
+  vault.watchSaving((trouble) => told.push(trouble));
+  const writing = failing(t, 'writeFileSync', 'EACCES', () => true);
+  for (let n = 0; n < 3; n++) {
+    vault.patchPrefs({ termFontPx: 20 + n });
+    t.mock.timers.tick(60_000);
+  }
+  assert.deepEqual(told, [{ file, why: 'unwritable', keptAs: null, source: null, saving: 'failing' }]);
+  writing.mock.restore();
+  t.mock.timers.tick(15_000); // nothing else has changed meanwhile
+  assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).prefs.termFontPx, 22);
+
+  const again = failing(t, 'writeFileSync', 'EACCES', () => true);
+  vault.patchPrefs({ termFontPx: 30 });
+  t.mock.timers.tick(60_000);
+  assert.equal(told.length, 2, 'a new failure, later on, is news');
+  again.mock.restore();
+  vault.close();
+});
+
+test('D4: a failure that was told at the start is not told again; one before anybody listened is', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { dir, file } = folder(t);
+  stored(dir);
+  const vault = new Vault(dir);
+  const writing = failing(t, 'writeFileSync', 'EACCES', () => true);
+  vault.patchPrefs({ termFontPx: 20 });
+  t.mock.timers.tick(1000);
+  const told: unknown[] = [];
+  vault.watchSaving(() => told.push('sound'));
+  assert.deepEqual(told, ['sound']);
+  vault.close();
+  writing.mock.restore();
+
+  fs.writeFileSync(file, '{bad');
+  const still = failing(t, 'writeFileSync', 'EACCES', () => true);
+  const other = new Vault(dir);
+  assert.equal(other.trouble?.saving, 'failing');
+  other.watchSaving(() => told.push('damaged'));
+  other.patchPrefs({ termFontPx: 20 });
+  t.mock.timers.tick(60_000);
+  assert.deepEqual(told, ['sound']);
+  other.close();
+  still.mock.restore();
+});
+
+for (const damage of ['damaged', 'gone'] as const) {
+  test(`a copy that cannot be read for a while is not replaced when the state file is ${damage}`, (t) => {
+    const { dir, file, asideFiles } = folder(t);
+    stored(dir);
+    new Vault(dir);
+    const copy = fs.readFileSync(`${file}.bak`, 'utf8');
+    if (damage === 'damaged') fs.writeFileSync(file, '{bad');
+    else fs.rmSync(file);
+
+    const reading = failing(t, 'readFileSync', 'EBUSY', ([from]) => from === `${file}.bak`);
+    const vault = new Vault(dir);
+    assert.deepEqual(vault.trouble, { file, why: damage === 'gone' ? 'missing' : 'unusable', keptAs: null, source: null, unreadCopy: `${file}.bak`, saving: 'off' });
+    vault.putSession({ ...session, id: 'new' });
+    vault.close();
+    reading.mock.restore();
+    assert.deepEqual(asideFiles(), []);
+
+    assert.deepEqual(new Vault(dir).sessions, [session]); // the next start finds it, and so does the one after
+    assert.deepEqual(new Vault(dir).sessions, [session]);
+    assert.equal(fs.readFileSync(`${file}.bak`, 'utf8').includes('"s1"'), copy.includes('"s1"'));
+  });
+}

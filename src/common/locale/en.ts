@@ -163,16 +163,20 @@ export const en: Wording = {
     whyNotKept: 'What happened: the file with your sessions and settings could not be understood, and it could not be copied to a safe place either. The disk may be full.',
     whyMissing: 'What happened: the file with your sessions and settings is gone.',
     whyUnreadable: 'What happened: the file with your sessions and settings could not be opened. Another program may be using it, or you may not have permission to read it.',
+    whyUnwritable: 'What happened: the file with your sessions and settings could not be written.',
     effectRestored: 'What this means: sessions you added and settings you changed after that copy was made are missing. The copy used is:\n{source}',
     effectEmpty: 'What this means: there was no earlier copy to use, so the session list is empty and the settings are back to their defaults.',
     effectUnsaved:
       'What this means: you can use Switchboard, but sessions you add and settings you change now will be gone once you quit. This protects the original file. To save again, fix the problem and restart Switchboard.',
     effectFailing:
-      'What this means: writing to the disk failed. It may be full. You can use Switchboard, and it will try again whenever something changes and when you quit. If that keeps failing, sessions you add and settings you change now will be lost.',
+      'What this means: writing to the disk failed. It may be full, or you may not have permission to write there. You can use Switchboard, and it will keep trying again and save as soon as that works. If it still fails when you quit, sessions you add and settings you change now will be lost.',
     fromCopy: 'What you see now comes from an earlier copy:\n{source}',
     fromNothing: 'There was no earlier copy to use, so the session list starts out empty.',
+    fromUnread: 'The earlier copy could not be opened either, so the session list starts out empty. The copy has not been changed:\n{path}',
     keptAs: 'The original file was kept as:\n{path}',
     untouched: 'The original file is still in its place and has not been changed:\n{path}',
+    noFolder: 'Switchboard cannot start: nothing can be written to its data folder',
+    noFolderDetail: 'Check its permissions and the free disk space, then open Switchboard again.\n\n{path}\n\n{why}',
     gone: 'The original file is no longer in its place:\n{path}',
   },
 

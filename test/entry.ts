@@ -17,7 +17,7 @@ export const inert: any = new Proxy(function () {}, {
  * Runs the real entry point, src/backend/index.ts, on stand-ins for Electron and node-pty, with two saved
  * sessions unless `prepare` arranges the data folder differently. It can be loaded once per test process, so each file using this has one test.
  */
-export async function boot(t: TestContext, platform: NodeJS.Platform, env: Record<string, string> = {}, prepare?: (file: string) => void) {
+export async function boot(t: TestContext, platform: NodeJS.Platform, env: Record<string, string> = {}, prepare?: (file: string) => void, lock = true) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'swb-start-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   t.mock.method(console, 'error', () => {});
@@ -34,7 +34,7 @@ export async function boot(t: TestContext, platform: NodeJS.Platform, env: Recor
   const calls: string[] = [];
   const app = Object.assign(new EventEmitter(), {
     setAppUserModelId: () => {},
-    requestSingleInstanceLock: () => true,
+    requestSingleInstanceLock: () => lock,
     releaseSingleInstanceLock: () => calls.push('unlock'),
     getPath: () => dir,
     getLocale: () => 'en',
@@ -47,6 +47,7 @@ export async function boot(t: TestContext, platform: NodeJS.Platform, env: Recor
   const boxes: { args: any[]; open: boolean; dismiss(): void }[] = [];
   const dialog = {
     showErrorBox: (_title: string, text: string) => calls.push(`error ${text}`),
+    showMessageBoxSync: ({ message, detail }: any) => calls.push(`error ${message} ${detail}`),
     showMessageBox: (...args: any[]) =>
       new Promise((resolve) => {
         const box = { args, open: true, dismiss: () => ((box.open = false), resolve({ response: 0 })) };
@@ -81,6 +82,13 @@ export async function boot(t: TestContext, platform: NodeJS.Platform, env: Recor
     return true;
   });
 
+  // Leaving for real would end this test without a word.
+  if (!lock) {
+    t.mock.method(process, 'exit', (code: number) => {
+      throw new Error(`process.exit(${code})`);
+    });
+  }
+
   const loader = Module as unknown as { _load(request: string, ...rest: unknown[]): unknown };
   const load = loader._load;
   t.mock.method(loader, '_load', function (this: unknown, request: string, ...rest: unknown[]) {
@@ -88,7 +96,7 @@ export async function boot(t: TestContext, platform: NodeJS.Platform, env: Recor
     return request === 'node-pty' ? pty : load.call(this, request, ...rest);
   });
   require('../src/backend/index');
-  for (let waited = 0; !windows && waited < 5000; waited += 5) await pause(5);
+  for (let waited = 0; !windows && !calls.length && waited < 5000; waited += 5) await pause(5);
   await pause(20); // whatever start-up does once the window is there
 
   let held = 0;

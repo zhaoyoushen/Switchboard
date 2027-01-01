@@ -162,16 +162,20 @@ export const zh = {
     whyNotKept: '发生了什么：保存会话和设置的文件无法识别，也没能另存一份，可能是磁盘已满。',
     whyMissing: '发生了什么：保存会话和设置的文件不见了。',
     whyUnreadable: '发生了什么：保存会话和设置的文件打不开，可能正被其他程序占用，也可能没有读取权限。',
+    whyUnwritable: '发生了什么：保存会话和设置的文件现在写不进去。',
     effectRestored: '影响：这份备份之后新建的会话和改过的设置已经缺失。使用的备份是：\n{source}',
     effectEmpty: '影响：没有可用的备份，所以会话列表是空的，设置也恢复成了默认值。',
     effectUnsaved:
       '影响：可以照常使用，但现在新建的会话和改动的设置，退出后都会丢失。这样做是为了保护原文件。排除问题并重新启动 Switchboard 后，就能正常保存。',
     effectFailing:
-      '影响：写入磁盘失败，可能是磁盘已满。可以照常使用，Switchboard 会在有改动时和退出时再次尝试保存；如果仍然失败，这次新建的会话和改动的设置都会丢失。',
+      '影响：写入磁盘失败，可能是磁盘已满，也可能是没有写入权限。可以照常使用，Switchboard 会不断再次尝试，能写入后就自动保存；如果到退出时仍然失败，这次新建的会话和改动的设置都会丢失。',
     fromCopy: '现在显示的内容来自较早的备份：\n{source}',
     fromNothing: '没有可用的备份，所以会话列表一开始是空的。',
+    fromUnread: '较早的备份也打不开，所以会话列表一开始是空的。备份没有改动：\n{path}',
     keptAs: '原文件已另存为：\n{path}',
     untouched: '原文件仍在原处，没有改动：\n{path}',
+    noFolder: 'Switchboard 无法启动：数据目录不能写入',
+    noFolderDetail: '请检查它的权限和磁盘空间，然后重新打开 Switchboard。\n\n{path}\n\n{why}',
     gone: '原文件已不在原来的位置：\n{path}',
   },
 

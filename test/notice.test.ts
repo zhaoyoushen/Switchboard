@@ -22,7 +22,9 @@ const cases: [what: string, trouble: StateTrouble, zh: RegExp[], en: RegExp[]][]
   ['no copy', { file, why: 'unusable', keptAs, source: null, saving: 'on' }, [/无法载入/, /没有可用的备份.*空的/, /另存为/], [/could not be loaded/, /no earlier copy.*empty/, /was kept as/]],
   ['unreadable', { file, why: 'unreadable', keptAs: null, source, saving: 'off' }, [/不会保存/, /打不开/, /都会丢失/, /仍在原处，没有改动/], [/will not be saved/, /could not be opened/, /will be gone/, /has not been changed/]],
   ['not kept, no copy', { file, why: 'unusable', keptAs: null, source: null, saving: 'off' }, [/不会保存/, /没能另存/, /一开始是空的/, /仍在原处/], [/will not be saved/, /could not be copied/, /starts out empty/, /still in its place/]],
-  ['cannot be written', { file, why: 'unusable', keptAs, source, saving: 'failing' }, [/暂时无法保存/, /写入磁盘失败/, /再次尝试/, /另存为/], [/cannot be saved right now/, /writing to the disk failed/, /try again/, /was kept as/]],
+  ['cannot be written', { file, why: 'unusable', keptAs, source, saving: 'failing' }, [/暂时无法保存/, /写入磁盘失败/, /再次尝试/, /另存为/], [/cannot be saved right now/, /writing to the disk failed/, /keep trying/, /was kept as/]],
+  ['D4: no longer written', { file, why: 'unwritable', keptAs: null, source: null, saving: 'failing' }, [/暂时无法保存/, /写不进去/, /能写入后就自动保存/, /仍在原处/], [/cannot be saved right now/, /could not be written/, /save as soon as/, /still in its place/]],
+  ['copy unreadable', { file, why: 'missing', keptAs: null, source: null, unreadCopy: source, saving: 'off' }, [/不会保存/, /不见了/, /备份也打不开/, /已不在原来/], [/will not be saved/, /is gone/, /could not be opened either/, /no longer in its place/]],
   ['gone', { file, why: 'missing', keptAs: null, source, saving: 'on' }, [/较早的备份恢复/, /不见了/, /已经缺失/, /已不在原来的位置/], [/restored from an earlier copy/, /is gone/, /are missing/, /no longer in its place/]],
 ];
 
@@ -37,7 +39,8 @@ for (const [what, trouble, zh, en] of cases) {
       const lines = text.split('\n');
       if (trouble.saving === 'failing') assert.doesNotMatch(message, /恢复|restored/);
       assert.ok(lines.includes(trouble.keptAs ?? trouble.file)); // the whole path, on a line of its own
-      assert.equal(lines.includes(source), trouble.source !== null);
+      assert.equal(lines.includes(source), (trouble.source ?? trouble.unreadCopy) !== undefined && (trouble.source ?? trouble.unreadCopy) !== null);
+      if (trouble.why === 'unwritable') assert.doesNotMatch(text, /备份|earlier copy/);
       assert.doesNotMatch(text, /[{}…]|如果有|if there/);
       shell.dispose();
       assert.equal(signal.aborted, true);

@@ -74,14 +74,25 @@ export class Shell {
    * Say what became of the saved sessions and settings. The box belongs to no window: with a parent it would
    * be modal, and the sessions could not be used while it is open.
    */
-  tellStateTrouble({ file, why, keptAs, source, saving }: StateTrouble) {
+  tellStateTrouble({ file, why, keptAs, source, unreadCopy, saving }: StateTrouble) {
     const { say } = this.services;
-    const reason = { unreadable: 'state.whyUnreadable', missing: 'state.whyMissing', unusable: keptAs ? 'state.whyUnusable' : 'state.whyNotKept' } as const;
-    const from = source ? say('state.fromCopy', { source }) : say('state.fromNothing');
+    const reason = {
+      unreadable: 'state.whyUnreadable',
+      missing: 'state.whyMissing',
+      unusable: keptAs || unreadCopy ? 'state.whyUnusable' : 'state.whyNotKept',
+      unwritable: 'state.whyUnwritable',
+    } as const;
+    const from = unreadCopy
+      ? say('state.fromUnread', { path: unreadCopy })
+      : why === 'unwritable' // what is shown did come from the file
+        ? ''
+        : source
+          ? say('state.fromCopy', { source })
+          : say('state.fromNothing');
     const outcome = {
       on: [say(source ? 'state.restored' : 'state.empty'), source ? say('state.effectRestored', { source }) : say('state.effectEmpty')],
       off: [say('state.unsaved'), `${say('state.effectUnsaved')}\n${from}`],
-      failing: [say('state.failing'), `${say('state.effectFailing')}\n${from}`],
+      failing: [say('state.failing'), `${say('state.effectFailing')}\n${from}`.trim()],
     };
     const [message, effect] = outcome[saving];
     const place = keptAs ? say('state.keptAs', { path: keptAs }) : say(why === 'missing' ? 'state.gone' : 'state.untouched', { path: file });

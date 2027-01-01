@@ -1,11 +1,12 @@
 import { app, dialog } from 'electron';
+import fs from 'node:fs';
 import path from 'node:path';
 import { localeForSystem, pickLocale, translate, type TextKey, type Vars } from '../common/locale';
 import { agentSpec, orphanSpec } from './agents/catalog';
 import { leaveAppImage } from './appImage';
 import { HookReceiver } from './hooks/receiver';
 import { wireIpc } from './ipc';
-import { Shell } from './shell';
+import { button, Shell } from './shell';
 import { Vault } from './state';
 import { SessionHub } from './terminal/hub';
 
@@ -15,12 +16,30 @@ app.setAppUserModelId('com.yzhao.switchboard');
 // SWB_USER_DATA points the app at another data folder, so it can be tried out without touching real sessions.
 if (process.env.SWB_USER_DATA) app.setPath('userData', process.env.SWB_USER_DATA);
 
+const dataFolder = app.getPath('userData');
+
+/** Set when this is not a second Switchboard, but the lock that tells could not be made. */
+let noFolder = '';
 if (!app.requestSingleInstanceLock()) {
-  app.quit();
-  process.exit(0);
+  noFolder = whyNotWritable(dataFolder);
+  if (!noFolder) {
+    app.quit();
+    process.exit(0);
+  }
 }
 
-const dataFolder = app.getPath('userData');
+/** Why nothing can be written in `folder`, '' when it can. */
+function whyNotWritable(folder: string): string {
+  const probe = path.join(folder, `.write-test-${process.pid}`);
+  try {
+    fs.mkdirSync(folder, { recursive: true });
+    fs.writeFileSync(probe, '');
+    fs.rmSync(probe);
+    return '';
+  } catch (err: any) {
+    return err?.message ?? String(err);
+  }
+}
 
 // Earlier versions kept their state in state.json — first under the app's old name, "Claude Hub".
 const vault = new Vault(dataFolder, [
@@ -96,12 +115,19 @@ async function main() {
     vault.patchPrefs({ locale: localeForSystem(app.getLocale()) });
   }
 
+  if (noFolder) {
+    const detail = say('state.noFolderDetail', { path: dataFolder, why: noFolder });
+    dialog.showMessageBoxSync({ type: 'error', title: 'Switchboard', message: say('state.noFolder'), detail, buttons: [button(say('state.ok'))] });
+    return app.exit(1);
+  }
+
   await hooks.listen();
   wireIpc({ vault, hub, shell, locale, say });
   shell.open();
   hub.reopenSaved();
   shell.refreshSummary();
   if (vault.trouble) shell.tellStateTrouble(vault.trouble);
+  vault.watchSaving((trouble) => shell.tellStateTrouble(trouble));
 }
 
 main().catch((err) => {
