@@ -192,7 +192,7 @@ export class ExtPanel {
   private async rebootStale() {
     const sessions = this.staleSessions();
     if (!sessions.length || !confirm(t('ext.confirmReboot', { n: sessions.length, who: this.staleNames() }))) return;
-    for (const view of sessions) await this.host.reboot(view.id);
+    await Promise.all(sessions.map((view) => this.host.reboot(view.id)));
     this.stale.clear();
     this.remindReboot();
   }

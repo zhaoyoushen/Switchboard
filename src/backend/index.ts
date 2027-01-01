@@ -1,4 +1,4 @@
-import { app } from 'electron';
+import { app, dialog } from 'electron';
 import path from 'node:path';
 import { localeForSystem, pickLocale, translate, type TextKey, type Vars } from '../common/locale';
 import { agentSpec, orphanSpec } from './agents/catalog';
@@ -65,12 +65,26 @@ const hub: SessionHub = new SessionHub(
 app.on('second-instance', () => shell.reveal());
 app.on('window-all-closed', () => app.quit());
 app.on('before-quit', () => shell.allowClose());
-app.on('will-quit', () => {
-  hub.haltAll();
-  hooks.close();
-  vault.writeNow();
-  shell.dispose();
+app.on('will-quit', (event) => {
+  event.preventDefault();
+  void (leaving ??= leave());
 });
+
+let leaving: Promise<void> | null = null;
+
+/**
+ * Save, stop the agents and only then end the process. Leaving earlier would strand an agent that ignores
+ * the hangup — and node-pty would keep this process alive, unseen, for as long as that agent lives.
+ */
+async function leave() {
+  const agentsGone = hub.closeAll();
+  hooks.close();
+  vault.close();
+  shell.dispose();
+  app.releaseSingleInstanceLock(); // the app can be opened again while the last agents wind down
+  await agentsGone;
+  app.exit();
+}
 
 async function main() {
   await app.whenReady();
@@ -87,4 +101,9 @@ async function main() {
   shell.refreshSummary();
 }
 
-void main();
+main().catch((err) => {
+  // Without a window there would be nothing to see and nothing to close, only a lock on the next launch.
+  console.error(err);
+  dialog.showErrorBox('Switchboard', String(err?.stack ?? err));
+  app.quit();
+});

@@ -13,6 +13,8 @@ import { childEnvironment, commandLine, tokenize } from './launch';
 const SCROLLBACK_CHARS = 1_000_000;
 /** How long a closed process may take to wind down before it is killed outright (not needed on Windows). */
 const HANGUP_GRACE_MS = 3000;
+/** Nobody waits longer than this for a process to go away. */
+const EXIT_WAIT_MS = 5000;
 /** A resumed process that dies with an error this quickly is taken as "nothing to resume". */
 const RESUME_GRACE_MS = 8000;
 
@@ -72,6 +74,10 @@ export class LiveSession implements SessionPort {
 
   private tracker: Tracker;
   private child: pty.IPty | null = null;
+  /** Settles once the process stopped last is gone. */
+  private gone: Promise<void> = Promise.resolve();
+  private closed = false;
+  private rebooting: Promise<void> | null = null;
   private readonly scrollback = new Scrollback(SCROLLBACK_CHARS);
   private cols = 120;
   private rows = 30;
@@ -141,10 +147,10 @@ export class LiveSession implements SessionPort {
       return this.refuse('fault.notInstalled', { exe: spec.exe, name: spec.label }, hint);
     }
 
-    const argv = [...tokenize(spec.baseArgs), ...this.tracker.launchArgs(resume), ...tokenize(view.extraArgs)];
-    const target = commandLine(program, argv);
     let child: pty.IPty;
     try {
+      const argv = [...tokenize(spec.baseArgs), ...this.tracker.launchArgs(resume), ...tokenize(view.extraArgs)];
+      const target = commandLine(program, argv);
       child = pty.spawn(target.file, target.args, {
         name: 'xterm-256color',
         cols: this.cols,
@@ -204,11 +210,17 @@ export class LiveSession implements SessionPort {
   }
 
   /** Kill and start again, picking up changes made to the agent definition in the meantime. */
-  reboot() {
-    this.halt();
+  reboot(): Promise<void> {
+    return (this.rebooting ??= this.restart().finally(() => (this.rebooting = null)));
+  }
+
+  private async restart() {
+    this.print(`\r\n${DIM}${this.env.say('session.rebootBanner')}${RESET}\r\n`);
+    // Two processes must not continue the same conversation: start once the old one is gone.
+    await this.halt();
+    if (this.closed) return;
     this.spec = this.env.specFor(this.view.agent);
     this.tracker = trackerFor(this);
-    this.print(`\r\n${DIM}${this.env.say('session.rebootBanner')}${RESET}\r\n`);
     this.start();
   }
 
@@ -218,23 +230,38 @@ export class LiveSession implements SessionPort {
   }
 
   hookEvent(event: any) {
+    if (!this.child) return; // a late word from a process that has ended must not revive the session
     this.tracker.hookEvent(event);
   }
 
-  halt() {
+  /** Stop for good: a restart under way does not start the agent again. */
+  close(): Promise<void> {
+    this.closed = true;
+    return this.halt();
+  }
+
+  /** Stop the process. The promise settles when it is gone (or, should it cling on, after a while). */
+  private halt(): Promise<void> {
     const child = this.child;
     this.child = null;
     this.tracker.stop();
+    if (!child) return this.gone;
+
+    this.gone = new Promise((resolve) => {
+      const timers = [setTimeout(resolve, EXIT_WAIT_MS)];
+      // Windows ends the process at once; elsewhere kill() only hangs up, which a process may ignore.
+      if (process.platform !== 'win32') timers.push(setTimeout(() => child.kill('SIGKILL'), HANGUP_GRACE_MS));
+      child.onExit(() => {
+        timers.forEach(clearTimeout);
+        resolve();
+      });
+    });
     try {
-      child?.kill();
+      child.kill();
     } catch {
       // already dead
     }
-    // Windows ends the process at once; elsewhere kill() only hangs up, which a process may ignore.
-    if (child && process.platform !== 'win32') {
-      const lastResort = setTimeout(() => child.kill('SIGKILL'), HANGUP_GRACE_MS);
-      child.onExit(() => clearTimeout(lastResort));
-    }
+    return this.gone;
   }
 
   private print(data: string) {
