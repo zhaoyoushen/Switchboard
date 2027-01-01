@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
 import type { Cli } from '../../common/model';
 import { locate, needsCmdShell } from '../agents/which';
 import { HOME, isFolder } from './places';
@@ -11,6 +11,20 @@ export interface CliRun {
 }
 
 export const MINUTE = 60_000;
+
+/** End a program together with whatever it started (git, for one), which would otherwise linger. */
+function killTree(child: ChildProcess) {
+  if (!child.pid) return;
+  if (process.platform === 'win32') {
+    spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' }).on('error', () => child.kill());
+    return;
+  }
+  try {
+    process.kill(-child.pid, 'SIGKILL'); // the group it was made the leader of
+  } catch {
+    // already gone
+  }
+}
 
 /** Run `claude …` or `codex …` quietly and collect what it prints. Never rejects. */
 export function runCli(cli: Cli, args: string[], options: { cwd?: string; timeoutMs?: number } = {}): Promise<CliRun> {
@@ -31,6 +45,7 @@ export function runCli(cli: Cli, args: string[], options: { cwd?: string; timeou
       env,
       shell: viaShell,
       windowsHide: true,
+      detached: process.platform !== 'win32', // a process group of its own, see killTree
       stdio: ['ignore', 'pipe', 'pipe'],
     });
 
@@ -38,9 +53,10 @@ export function runCli(cli: Cli, args: string[], options: { cwd?: string; timeou
     child.stdout.setEncoding('utf8').on('data', (piece: string) => (captured.out += piece));
     child.stderr.setEncoding('utf8').on('data', (piece: string) => (captured.err += piece));
 
+    // Answer right away: 'close' only comes once every descendant has let go of the output pipes.
     const deadline = setTimeout(() => {
-      captured.err += '\n[timeout]';
-      child.kill();
+      killTree(child);
+      finish(-1, '\n[timeout]');
     }, options.timeoutMs ?? 10 * MINUTE);
 
     let settled = false;

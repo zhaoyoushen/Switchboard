@@ -4,11 +4,15 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import type * as Mirror from '../src/backend/extensions/mirror';
+import type * as Cli from '../src/backend/extensions/cli';
+import { forgetLocations } from '../src/backend/agents/which';
+import { withEnv } from './platform';
 
 // These modules settle on the home folder when they are loaded: give them one of our own first.
 const home = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'swb-home-')));
 Object.assign(process.env, { HOME: home, USERPROFILE: home });
 const { mirrorToCodex }: typeof Mirror = require('../src/backend/extensions/mirror');
+const { runCli }: typeof Cli = require('../src/backend/extensions/cli');
 after(() => fs.rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
 
 const shared = path.join(home, '.agents', 'skills');
@@ -50,4 +54,36 @@ test('a skill that already lives in the shared folder, behind a link, is not del
   const outcome = mirrorToCodex(path.join(linked, 'three', 'SKILL.md'));
   assert.equal(outcome.ok, false);
   assert.match(read(shared, 'three', 'SKILL.md'), /original/);
+});
+
+test('a CLI that hangs is ended, with what it started, and answered for', async (t) => {
+  const bin = path.join(home, 'bin');
+  const note = path.join(home, 'pid');
+  fs.mkdirSync(bin);
+  // The program starts another one that keeps the output pipe open, as git does.
+  const script = path.join(bin, 'hang.js');
+  fs.writeFileSync(
+    script,
+    `const c = require('child_process').spawn(process.execPath, ['-e', 'setInterval(Object,1000)'], { stdio: 'inherit' });
+     require('fs').writeFileSync(${JSON.stringify(note)}, String(c.pid)); console.log('begun'); setInterval(Object, 1000);`,
+  );
+  if (process.platform === 'win32') fs.writeFileSync(path.join(bin, 'claude.cmd'), `@"${process.execPath}" "${script}"\r\n`);
+  else fs.writeFileSync(path.join(bin, 'claude'), `#!/bin/sh\n"${process.execPath}" "${script}"\n`, { mode: 0o755 });
+  withEnv(t, { PATH: bin + path.delimiter + process.env.PATH });
+  forgetLocations();
+
+  const run = await runCli('claude', [], { timeoutMs: 2500 });
+  assert.equal(run.code, -1);
+  assert.match(run.out, /begun/);
+  assert.match(run.err, /\[timeout\]/);
+  const grandchild = Number(fs.readFileSync(note, 'utf8'));
+  const alive = () => {
+    try {
+      return process.kill(grandchild, 0);
+    } catch {
+      return false;
+    }
+  };
+  for (let n = 0; n < 50 && alive(); n++) await new Promise((resolve) => setTimeout(resolve, 100));
+  assert.equal(alive(), false);
 });
