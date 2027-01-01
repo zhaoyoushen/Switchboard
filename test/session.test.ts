@@ -5,7 +5,7 @@ import { CUSTOM_AGENT_TEMPLATE, type AgentSpec, type SessionView } from '../src/
 import { forgetLocations } from '../src/backend/agents/which';
 import { LiveSession, type SessionEnv } from '../src/backend/terminal/session';
 import type { SavedSession } from '../src/backend/state';
-import { pretend } from './platform';
+import { pretend, standInProgram } from './platform';
 
 /** Let pending promise callbacks run. */
 const settle = () => new Promise((resolve) => setImmediate(resolve));
@@ -41,7 +41,7 @@ function fakeSession(t: TestContext, overrides: { spec?: Partial<AgentSpec>; sav
   });
   forgetLocations();
 
-  const spec = { ...CUSTOM_AGENT_TEMPLATE, id: 'x', label: 'x', exe: process.execPath, ...overrides.spec };
+  const spec = { ...CUSTOM_AGENT_TEMPLATE, id: 'x', label: 'x', exe: standInProgram(t), ...overrides.spec };
   const env: SessionEnv = {
     locale: () => 'en',
     say: (key) => key,

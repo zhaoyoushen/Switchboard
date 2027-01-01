@@ -4,7 +4,7 @@ import Module from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import type { TestContext } from 'node:test';
-import { pretend, withEnv } from './platform';
+import { pretend, standInProgram, withEnv } from './platform';
 
 /** Something that can be called, constructed and asked for any property, and does nothing. */
 const inert: any = new Proxy(function () {}, {
@@ -22,7 +22,7 @@ export async function boot(t: TestContext, platform: NodeJS.Platform, env: Recor
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   t.mock.method(console, 'error', () => {});
   const file = path.join(dir, 'switchboard.json');
-  const agent = { id: 'x', label: 'x', exe: process.execPath };
+  const agent = { id: 'x', label: 'x', exe: standInProgram(t) };
   const saved = (id: string) => ({ id, agent: 'x', title: id, dir: process.cwd(), born: 1 });
   // No language yet: the first thing the app does is pick one, which leaves something to save.
   fs.writeFileSync(file, JSON.stringify({ schema: 2, prefs: { userAgents: [agent] }, sessions: [saved('one'), saved('two')] }));
@@ -69,6 +69,11 @@ export async function boot(t: TestContext, platform: NodeJS.Platform, env: Recor
 
   let held = 0;
   const quit = () => void app.emit('will-quit', { preventDefault: () => held++ });
+  // Also when the test fails: the hook receiver would keep this process, and the whole test run, going.
+  t.after(() => {
+    agents.clear();
+    quit();
+  });
   return { calls, agents, quit, held: () => held, savedLocale: () => JSON.parse(fs.readFileSync(file, 'utf8')).prefs.locale };
 }
 
