@@ -7,6 +7,7 @@ import { ActivityTracker } from '../detect/activity';
 import { ClaudeTracker } from '../detect/claude';
 import { CodexTracker } from '../detect/codex';
 import type { SessionPort, Tracker } from '../detect/tracker';
+import { folderFault } from '../extensions/places';
 import type { SavedSession } from '../state';
 import { childEnvironment, commandLine, tokenize } from './launch';
 import { endProcessGroup } from './processGroup';
@@ -159,7 +160,8 @@ export class LiveSession implements SessionPort {
       this.memo = given.memo;
       this.save();
     };
-    if (!fs.existsSync(view.dir)) return this.refuse('fault.dirGone', { dir: view.dir });
+    const fault = folderFault(view.dir);
+    if (fault) return this.refuse(fault === 'fault.noDir' ? 'fault.dirGone' : fault, { dir: view.dir });
 
     const program = locate(spec.exe);
     if (!program) {

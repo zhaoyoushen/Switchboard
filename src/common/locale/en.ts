@@ -194,6 +194,8 @@ export const en: Wording = {
     notInstalled: 'Command "{exe}" not found — {name} may not be installed.',
     setup: 'Install: {hint}',
     noDir: 'Directory does not exist: {dir}',
+    notFolder: 'Not a directory: {dir}',
+    noEntry: 'No permission to open the directory: {dir}',
     emptyDir: '(empty)',
     notGit: 'Not a git repository: {dir}',
     worktree: 'Could not create the worktree: {why}',

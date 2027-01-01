@@ -5,8 +5,9 @@ import type { Calls, Casts } from '../common/ipc';
 import { renderNote, type Locale, type TextKey, type Vars } from '../common/locale';
 import type { Cli, LaunchRequest, LaunchResult, Prefs } from '../common/model';
 import { agentViews, isStock, removeAgent, restoreStockAgent, storeAgent } from './agents/catalog';
-import { forgetLocations } from './agents/which';
+import { expandHome, forgetLocations } from './agents/which';
 import { addCodexMarket, catalog, mirrorToCodex, pluginOp, readDoc, syncMarkets, takeInventory } from './extensions';
+import { folderFault } from './extensions/places';
 import { worktreeFor, WorktreeError } from './gitWorktree';
 import type { Shell } from './shell';
 import type { Vault } from './state';
@@ -126,8 +127,10 @@ export async function launch(ctx: Pick<IpcContext, 'vault' | 'hub' | 'locale' | 
     }
 
     const typedDir = (request.dir ?? '').trim();
-    let dir = typedDir ? path.resolve(typedDir) : '';
-    if (!dir || !fs.existsSync(dir)) return refuse(say('fault.noDir', { dir: dir || say('fault.emptyDir') }));
+    if (!typedDir) return refuse(say('fault.noDir', { dir: say('fault.emptyDir') }));
+    let dir = path.resolve(expandHome(typedDir));
+    const fault = folderFault(dir);
+    if (fault) return refuse(say(fault, { dir }));
 
     const title = (request.title ?? '').trim() || say('session.defaultTitle', { n: hub.size + 1 });
     const recent = { recentDir: dir, recentAgent: agent.id };

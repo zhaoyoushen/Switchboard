@@ -194,6 +194,8 @@ export const zh = {
     setup: '安装：{hint}',
     noDir: '目录不存在：{dir}',
     emptyDir: '（空）',
+    notFolder: '不是目录：{dir}',
+    noEntry: '没有权限进入目录：{dir}',
     notGit: '不是 git 仓库：{dir}',
     worktree: '创建 worktree 失败：{why}',
     worktreeTaken: '{dir} 已经存在，但不是这个仓库的 worktree。请换一个会话名称。',

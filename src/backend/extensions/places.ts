@@ -55,6 +55,17 @@ export function isFolder(target: string): boolean {
   }
 }
 
+/** Why no program can be started in `target`, as a text key; null when one can. */
+export function folderFault(target: string): 'fault.noDir' | 'fault.notFolder' | 'fault.noEntry' | null {
+  try {
+    if (!fs.statSync(target).isDirectory()) return 'fault.notFolder';
+    fs.accessSync(target, fs.constants.X_OK);
+    return null;
+  } catch (err: any) {
+    return err?.code === 'EACCES' || err?.code === 'EPERM' ? 'fault.noEntry' : 'fault.noDir';
+  }
+}
+
 /** Visible sub-folders of `parent`, as full paths. */
 export function childFolders(parent: string): string[] {
   let entries: fs.Dirent[];
