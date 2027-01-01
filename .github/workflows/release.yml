@@ -1,4 +1,5 @@
-# Builds the Windows installer and attaches it to a GitHub Release.
+# Builds the Windows installer and attaches it to a GitHub Release. Nothing is published unless the tests pass.
+# The Linux package is only kept as a workflow artifact; it is not part of the release.
 # Trigger: push a tag like v0.3.0  (git tag v0.3.0 && git push origin v0.3.0)
 # or run it by hand from the Actions tab (builds only, downloadable as a workflow artifact).
 name: Release
@@ -24,6 +25,7 @@ jobs:
 
       - run: npm ci
       - run: npm run typecheck
+      - run: npm test
       - run: npm run dist
 
       - name: Upload build output
@@ -38,3 +40,29 @@ jobs:
         with:
           files: release/*/Switchboard-*-Setup.exe
           generate_release_notes: true
+
+  build-linux:
+    # The oldest system the package is meant for. What it is built for is settled by scripts/pty-linux.mjs,
+    # as on any other machine, and checked while packaging.
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run dist:linux
+
+      - name: Upload build output
+        uses: actions/upload-artifact@v4
+        with:
+          name: Switchboard-AppImage
+          path: release/*/Switchboard-*.AppImage
+          if-no-files-found: error
