@@ -36,6 +36,7 @@ linux:
     - target: AppImage
       arch: [x64]
   files:                                # node-pty is compiled by scripts/pty-linux.mjs; leave out the other platforms
+    - "!dist/**/*.map"                  # said again: this list does not add to the one above
     - "!node_modules/node-pty/prebuilds/**"
     - "!node_modules/node-pty/third_party/**"
     - "!node_modules/node-pty/build/Release/obj.target/**"

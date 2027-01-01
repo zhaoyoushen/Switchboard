@@ -69,3 +69,9 @@ test('D18: what later programs inherit is told apart', (t) => {
     reading.mock.restore();
   }
 });
+
+test('D19: source maps stay out of every package', () => {
+  const lists = fs.readFileSync('electron-builder.yml', 'utf8').split(/^ *files:/m).slice(1);
+  assert.equal(lists.length, 2);
+  for (const list of lists) assert.match(list, /- "!dist\/\*\*\/\*\.map"/);
+});
