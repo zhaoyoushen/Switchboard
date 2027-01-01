@@ -72,3 +72,10 @@ test('only unix paths get direction marks on the card', () => {
   assert.equal(pathForRtl('/home/u/app'), '\u200e/home/u/app\u200e');
   assert.equal(pathForRtl('C:\\repo'), 'C:\\repo');
 });
+
+test('agents do not pass for Switchboard on the desktop', (t) => {
+  withEnv(t, { CHROME_DESKTOP: 'switchboard.desktop' }); // what Electron sets
+  assert.equal('CHROME_DESKTOP' in childEnvironment('abc'), false);
+  withEnv(t, { CHROME_DESKTOP: 'other.desktop' });
+  assert.equal(childEnvironment('abc').CHROME_DESKTOP, 'other.desktop');
+});
