@@ -6,6 +6,8 @@ import { isBusy, isCalm, type Phase, type SessionView } from '../common/model';
 import { disc, type Hue } from './trayIcon';
 
 const APP_NAME = 'Switchboard';
+/** A page that crashes again this soon after a reload is given a pause before the next one. */
+const CRASH_LOOP_MS = 10_000;
 
 export interface ShellServices {
   locale(): Locale;
@@ -27,6 +29,7 @@ export class Shell {
   private window: BrowserWindow | null = null;
   private tray: Tray | null = null;
   private leaving = false;
+  private asking = false;
 
   constructor(private readonly services: ShellServices) {}
 
@@ -54,7 +57,7 @@ export class Shell {
 
   push<K extends keyof Feeds>(name: K, ...args: Parameters<Feeds[K]>) {
     const window = this.window;
-    if (window && !window.isDestroyed()) window.webContents.send(name, ...args);
+    if (window && !window.isDestroyed() && !window.webContents.isCrashed()) window.webContents.send(name, ...args);
   }
 
   reveal() {
@@ -165,27 +168,50 @@ export class Shell {
 
     window.on('focus', () => window.flashFrame(false));
     window.on('close', (event) => {
-      if (this.leaving || this.confirmLeaving(window)) this.leaving = true;
-      else event.preventDefault();
+      const busy = this.leaving ? 0 : this.services.sessions().filter((view) => isBusy(view.phase)).length;
+      if (!busy) {
+        this.leaving = true;
+        return;
+      }
+      event.preventDefault();
+      if (!this.asking) void this.confirmLeaving(window, busy);
+    });
+
+    // The agents live in this process and carry on without the page: load it again, and it replays them.
+    let crashedAt = 0;
+    window.webContents.on('render-process-gone', (_event, details) => {
+      if (this.leaving || details.reason === 'clean-exit') return;
+      console.error(`[window] the page is gone (${details.reason}), loading it again`);
+      const pause = Date.now() - crashedAt < CRASH_LOOP_MS ? CRASH_LOOP_MS / 2 : 0;
+      crashedAt = Date.now() + pause;
+      setTimeout(() => {
+        if (!window.isDestroyed()) window.webContents.reload();
+      }, pause);
     });
     window.on('closed', () => {
       this.window = null;
     });
   }
 
-  private confirmLeaving(window: BrowserWindow): boolean {
-    const busy = this.services.sessions().filter((view) => isBusy(view.phase)).length;
-    if (!busy) return true;
+  /** Ask without blocking: the agents keep running, and their output and hooks arriving, meanwhile. */
+  private async confirmLeaving(window: BrowserWindow, busy: number) {
     const { say } = this.services;
-    const choice = dialog.showMessageBoxSync(window, {
-      type: 'warning',
-      title: APP_NAME,
-      message: say('shell.quitQuestion', { n: busy }),
-      detail: say('shell.quitDetail'),
-      buttons: [say('shell.quit'), say('shell.cancel')],
-      defaultId: 1,
-      cancelId: 1,
-    });
-    return choice === 0;
+    this.asking = true;
+    try {
+      const { response } = await dialog.showMessageBox(window, {
+        type: 'warning',
+        title: APP_NAME,
+        message: say('shell.quitQuestion', { n: busy }),
+        detail: say('shell.quitDetail'),
+        buttons: [say('shell.quit'), say('shell.cancel')],
+        defaultId: 1,
+        cancelId: 1,
+      });
+      if (response !== 0) return;
+      this.leaving = true;
+      if (!window.isDestroyed()) window.close();
+    } finally {
+      this.asking = false;
+    }
   }
 }
