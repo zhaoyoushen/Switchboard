@@ -15,15 +15,17 @@ export interface SavedSession {
   extraArgs: string;
 }
 
-/** A state file that was there but of no use, and what was done about it. All names are full paths. */
+/** A start without a state file that could be used, and what was done about it. All names are full paths. */
 export interface StateTrouble {
   file: string;
-  /** unusable: damaged or written by a newer version · unreadable: it could not be read at all */
-  why: 'unusable' | 'unreadable';
-  /** Where the file was kept; null when it stays where it is, untouched, and nothing is saved in this run. */
+  /** unusable: damaged or from a newer version · unreadable: cannot be read at all · missing: gone, though a copy is there */
+  why: 'unusable' | 'unreadable' | 'missing';
+  /** Where an unusable file was kept; null when there is no such copy. */
   keptAs: string | null;
   /** The earlier file the sessions and settings were taken from; null when there was none. */
   source: string | null;
+  /** off: nothing is written in this run, to protect the file · failing: writing was tried and did not work */
+  saving: 'on' | 'off' | 'failing';
 }
 
 const SCHEMA = 2;
@@ -82,9 +84,10 @@ const text = (value: unknown, fallback = '') => (typeof value === 'string' ? val
  * Preferences and the session list, kept in one JSON file inside the user-data folder.
  * Changes are written a moment later, in one go, through a temp file.
  *
- * A file that cannot be used (damaged, or written by a newer version) is kept under another name before
- * anything is written, and the copy made at the last good start takes its place. When it cannot be kept, or
+ * A file that cannot be used (damaged, or written by a newer version) is copied to another name before
+ * anything is written, and the copy made at the last good start takes its place. When it cannot be copied, or
  * cannot even be read, nothing is written at all: the file may hold more than we know.
+ * The copy of the last good start is replaced only by a state that was read successfully.
  */
 export class Vault {
   private current: Prefs = structuredClone(DEFAULT_PREFS);
@@ -92,7 +95,7 @@ export class Vault {
   private timer: NodeJS.Timeout | null = null;
   private sealed = false;
   private readonly file: string;
-  /** Set when there was a state file and it was of no use: the user should be told. */
+  /** Set when the state file was of no use, or gone: the user should be told. */
   readonly trouble: StateTrouble | null = null;
 
   /** @param olderFiles state files of earlier versions, tried in order when no current file exists */
@@ -104,31 +107,36 @@ export class Vault {
     const found = readDisk(this.file);
     if (found.disk) {
       this.adopt(found.disk.prefs, found.disk.sessions);
-      attempt('back up the state', () => fs.copyFileSync(this.file, backup));
+      attempt('back up the state', () => {
+        // in two steps: on a full disk, copying would leave half a file where a good one was
+        fs.copyFileSync(this.file, `${backup}.part`);
+        fs.renameSync(`${backup}.part`, backup);
+      });
       return;
     }
-    if (found.why !== 'missing') {
+
+    const earlier = readDisk(backup).disk;
+    if (found.why !== 'missing' || earlier) {
       const keptAs = found.why === 'unusable' ? this.keepAside() : null;
-      this.sealed = !keptAs;
-      this.trouble = { file: this.file, why: found.why, keptAs, source: null };
-      const earlier = readDisk(backup).disk;
-      if (earlier) {
-        this.adopt(earlier.prefs, earlier.sessions);
-        this.trouble.source = backup;
-        olderFiles = [];
-      }
+      this.sealed = found.why !== 'missing' && !keptAs;
+      this.trouble = { file: this.file, why: found.why, keptAs, source: null, saving: this.sealed ? 'off' : 'on' };
     }
-    for (const candidate of olderFiles) {
+    let source = earlier ? backup : null;
+    if (earlier) this.adopt(earlier.prefs, earlier.sessions);
+    for (const candidate of earlier ? [] : olderFiles) {
       const old = readJson(candidate);
       if (!old) continue;
       const converted = convertV1(old);
       this.adopt(converted.prefs, converted.sessions);
-      if (this.trouble) this.trouble.source = candidate;
-      this.writeNow();
+      source = candidate;
       break;
     }
     // at once: the next start must find this, not the unusable file again
-    if (this.trouble) attempt('save', () => this.writeNow());
+    const saved = !(this.trouble || source) || attempt('save', () => this.writeNow());
+    if (this.trouble) {
+      this.trouble.source = source;
+      if (!saved) this.trouble.saving = 'failing';
+    }
   }
 
   get prefs(): Prefs {
@@ -184,14 +192,16 @@ export class Vault {
     }, WRITE_DELAY_MS);
   }
 
-  /** The new name, or null when it could not be kept. Copied rather than renamed, so that there is a state file at every moment. */
+  /**
+   * The name of the copy, or null when none could be made. Renaming instead is no way out: with a full disk
+   * nothing could then be written in its place, and the next start would find no state file at all.
+   */
   private keepAside(): string | null {
     const aside = `${this.file}.unreadable-${Date.now()}`;
     console.error(`[vault] ${FILE_NAME} cannot be used; keeping it as ${path.basename(aside)}`);
-    const kept =
-      attempt('copy the unusable state', () => fs.copyFileSync(this.file, aside)) ||
-      attempt('rename the unusable state', () => fs.renameSync(this.file, aside));
-    return kept ? aside : null;
+    if (attempt('copy the unusable state', () => fs.copyFileSync(this.file, aside))) return aside;
+    attempt('remove half a copy', () => fs.rmSync(aside, { force: true }));
+    return null;
   }
 
   private adopt(prefs: unknown, sessions: unknown) {

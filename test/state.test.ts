@@ -98,7 +98,7 @@ test('the 0.2 state file is still imported, and left alone', (t) => {
 });
 
 /** Make `name` of fs fail with `code` for files that `concerns` picks, `times` times. */
-function failing(t: TestContext, name: 'readFileSync' | 'renameSync' | 'copyFileSync', code: string, concerns: (args: unknown[]) => boolean, times = Infinity) {
+function failing(t: TestContext, name: 'readFileSync' | 'writeFileSync' | 'copyFileSync', code: string, concerns: (args: unknown[]) => boolean, times = Infinity) {
   const real = fs[name] as (...args: unknown[]) => unknown;
   return t.mock.method(fs, name, (...args: unknown[]) => {
     if (concerns(args) && times-- > 0) throw Object.assign(new Error(code), { code });
@@ -112,7 +112,7 @@ test('what was brought back from the copy is saved at once', (t) => {
   new Vault(dir);
   fs.writeFileSync(file, '{bad');
   const { trouble } = new Vault(dir); // and then the app is killed, without another save
-  assert.deepEqual(trouble, { file, why: 'unusable', keptAs: path.join(dir, asideFiles()[0]), source: `${file}.bak` });
+  assert.deepEqual(trouble, { file, why: 'unusable', keptAs: path.join(dir, asideFiles()[0]), source: `${file}.bak`, saving: 'on' });
   const next = new Vault(dir);
   assert.deepEqual(next.sessions, [session]);
   assert.equal(next.trouble, null);
@@ -142,7 +142,7 @@ test('a file that cannot be read is not taken for a damaged one, and is left alo
   const reading = failing(t, 'readFileSync', 'EACCES', ([from]) => from === file);
   const vault = new Vault(dir);
   reading.mock.restore();
-  assert.deepEqual(vault.trouble, { file, why: 'unreadable', keptAs: null, source: `${file}.bak` });
+  assert.deepEqual(vault.trouble, { file, why: 'unreadable', keptAs: null, source: `${file}.bak`, saving: 'off' });
   assert.deepEqual(vault.sessions, [session]); // from the copy
   vault.dropSession('s1');
   vault.close();
@@ -150,22 +150,80 @@ test('a file that cannot be read is not taken for a damaged one, and is left alo
   assert.deepEqual(asideFiles(), []);
 });
 
-test('an unusable file that cannot be copied is renamed; when that fails too it is not overwritten', (t) => {
+test('an unusable file that cannot be copied is left where it is, and not overwritten', (t) => {
   const { dir, file, asideFiles } = folder(t);
-  const aside = ([, to]: unknown[]) => String(to).includes('.unreadable-');
   fs.writeFileSync(file, '{bad');
-  failing(t, 'copyFileSync', 'EPERM', aside);
-  const renaming = failing(t, 'renameSync', 'EPERM', aside);
+  const copying = failing(t, 'copyFileSync', 'EPERM', () => true);
   const vault = new Vault(dir);
-  assert.deepEqual(vault.trouble, { file, why: 'unusable', keptAs: null, source: null });
+  assert.deepEqual(vault.trouble, { file, why: 'unusable', keptAs: null, source: null, saving: 'off' });
   vault.putSession(session);
   vault.close();
   assert.equal(fs.readFileSync(file, 'utf8'), '{bad');
 
-  renaming.mock.restore();
+  copying.mock.restore();
   const { trouble } = new Vault(dir);
-  assert.deepEqual(trouble, { file, why: 'unusable', keptAs: path.join(dir, asideFiles()[0]), source: null });
+  assert.deepEqual(trouble, { file, why: 'unusable', keptAs: path.join(dir, asideFiles()[0]), source: null, saving: 'on' });
   assert.equal(fs.readFileSync(path.join(dir, asideFiles()[0]), 'utf8'), '{bad');
+});
+
+for (const [what, copies] of [['nothing can be written', 0], ['there is only room for the copy', 1]] as const) {
+  test(`a damaged file on a full disk, where ${what}: the good copy outlives any number of starts`, (t) => {
+    const { dir, file } = folder(t);
+    stored(dir);
+    new Vault(dir);
+    fs.writeFileSync(file, '{bad');
+    let room: number = copies;
+    const copying = failing(t, 'copyFileSync', 'ENOSPC', () => room-- <= 0);
+    const writing = failing(t, 'writeFileSync', 'ENOSPC', () => true);
+    for (let start = 0; start < 3; start++) {
+      const vault = new Vault(dir);
+      assert.deepEqual(vault.sessions, [session]);
+      assert.equal(vault.trouble?.saving, vault.trouble?.keptAs ? 'failing' : 'off');
+      if (start === 0) assert.equal(vault.trouble?.saving, copies ? 'failing' : 'off');
+      vault.patchPrefs({ termFontPx: 20 });
+      vault.close();
+    }
+    copying.mock.restore();
+    writing.mock.restore();
+    assert.deepEqual(new Vault(dir).sessions, [session]);
+    assert.equal(new Vault(dir).trouble, null);
+  });
+}
+
+test('saving goes on by itself once the disk has room again', (t) => {
+  const { dir, file } = folder(t);
+  fs.writeFileSync(file, '{bad');
+  const writing = failing(t, 'writeFileSync', 'ENOSPC', () => true);
+  const vault = new Vault(dir);
+  assert.equal(vault.trouble?.saving, 'failing');
+  writing.mock.restore();
+  vault.putSession(session);
+  vault.close();
+  assert.deepEqual(new Vault(dir).sessions, [session]);
+});
+
+test('a state file that is gone is brought back from the copy', (t) => {
+  const { dir, file } = folder(t);
+  stored(dir);
+  new Vault(dir);
+  fs.rmSync(file);
+  const vault = new Vault(dir, [path.join(dir, 'state.json')]);
+  assert.deepEqual(vault.trouble, { file, why: 'missing', keptAs: null, source: `${file}.bak`, saving: 'on' });
+  assert.deepEqual(vault.sessions, [session]);
+  assert.equal(new Vault(dir).trouble, null);
+});
+
+test('a full disk does not spoil the copy of the last good start', (t) => {
+  const { dir, file } = folder(t);
+  stored(dir);
+  new Vault(dir);
+  const copying = t.mock.method(fs, 'copyFileSync', (_from: string, to: string) => {
+    fs.writeFileSync(to, '{"sch'); // as far as it got
+    throw Object.assign(new Error('ENOSPC'), { code: 'ENOSPC' });
+  });
+  new Vault(dir);
+  copying.mock.restore();
+  assert.equal(JSON.parse(fs.readFileSync(`${file}.bak`, 'utf8')).sessions.length, 1);
 });
 
 test('fields of the wrong kind in an agent are left out, one by one', (t) => {

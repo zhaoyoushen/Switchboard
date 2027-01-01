@@ -18,10 +18,12 @@ const file = '/data/switchboard.json';
 const keptAs = `${file}.unreadable-17`;
 const source = `${file}.bak`;
 const cases: [what: string, trouble: StateTrouble, zh: RegExp[], en: RegExp[]][] = [
-  ['restored', { file, why: 'unusable', keptAs, source }, [/较早的备份恢复/, /无法识别/, /已经缺失/, /另存为/], [/restored from an earlier copy/, /could not be understood/, /are missing/, /was kept as/]],
-  ['no copy', { file, why: 'unusable', keptAs, source: null }, [/无法载入/, /没有可用的备份.*空的/, /另存为/], [/could not be loaded/, /no earlier copy.*empty/, /was kept as/]],
-  ['unreadable', { file, why: 'unreadable', keptAs: null, source }, [/不会保存/, /打不开/, /都会丢失/, /仍在原处，没有改动/], [/will not be saved/, /could not be opened/, /will be gone/, /has not been changed/]],
-  ['not kept, no copy', { file, why: 'unusable', keptAs: null, source: null }, [/不会保存/, /没能另存/, /一开始是空的/, /仍在原处/], [/will not be saved/, /could not be copied/, /starts out empty/, /still in its place/]],
+  ['restored', { file, why: 'unusable', keptAs, source, saving: 'on' }, [/较早的备份恢复/, /无法识别/, /已经缺失/, /另存为/], [/restored from an earlier copy/, /could not be understood/, /are missing/, /was kept as/]],
+  ['no copy', { file, why: 'unusable', keptAs, source: null, saving: 'on' }, [/无法载入/, /没有可用的备份.*空的/, /另存为/], [/could not be loaded/, /no earlier copy.*empty/, /was kept as/]],
+  ['unreadable', { file, why: 'unreadable', keptAs: null, source, saving: 'off' }, [/不会保存/, /打不开/, /都会丢失/, /仍在原处，没有改动/], [/will not be saved/, /could not be opened/, /will be gone/, /has not been changed/]],
+  ['not kept, no copy', { file, why: 'unusable', keptAs: null, source: null, saving: 'off' }, [/不会保存/, /没能另存/, /一开始是空的/, /仍在原处/], [/will not be saved/, /could not be copied/, /starts out empty/, /still in its place/]],
+  ['cannot be written', { file, why: 'unusable', keptAs, source, saving: 'failing' }, [/暂时无法保存/, /写入磁盘失败/, /再次尝试/, /另存为/], [/cannot be saved right now/, /writing to the disk failed/, /try again/, /was kept as/]],
+  ['gone', { file, why: 'missing', keptAs: null, source, saving: 'on' }, [/较早的备份恢复/, /不见了/, /已经缺失/, /已不在原来的位置/], [/restored from an earlier copy/, /is gone/, /are missing/, /no longer in its place/]],
 ];
 
 for (const [what, trouble, zh, en] of cases) {
@@ -33,6 +35,7 @@ for (const [what, trouble, zh, en] of cases) {
       const text = `${message}\n${detail}`;
       for (const part of expected) assert.match(text, part);
       const lines = text.split('\n');
+      if (trouble.saving === 'failing') assert.doesNotMatch(message, /恢复|restored/);
       assert.ok(lines.includes(trouble.keptAs ?? trouble.file)); // the whole path, on a line of its own
       assert.equal(lines.includes(source), trouble.source !== null);
       assert.doesNotMatch(text, /[{}…]|如果有|if there/);

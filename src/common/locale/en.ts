@@ -152,17 +152,22 @@ export const en: Wording = {
     restored: 'Your sessions and settings were restored from an earlier copy',
     empty: 'Your saved sessions and settings could not be loaded',
     unsaved: 'Changes made this time will not be saved',
+    failing: 'Your sessions and settings cannot be saved right now',
     whyUnusable: 'What happened: the file with your sessions and settings could not be understood. It may be damaged, or written by a newer version of Switchboard.',
-    whyNotKept: 'What happened: the file with your sessions and settings could not be understood, and it could not be copied to a safe place either.',
+    whyNotKept: 'What happened: the file with your sessions and settings could not be understood, and it could not be copied to a safe place either. The disk may be full.',
+    whyMissing: 'What happened: the file with your sessions and settings is gone.',
     whyUnreadable: 'What happened: the file with your sessions and settings could not be opened. Another program may be using it, or you may not have permission to read it.',
     effectRestored: 'What this means: sessions you added and settings you changed after that copy was made are missing. The copy used is:\n{source}',
     effectEmpty: 'What this means: there was no earlier copy to use, so the session list is empty and the settings are back to their defaults.',
-    effectUnsavedCopy:
-      'What this means: you can use Switchboard, but sessions you add and settings you change now will be gone once you quit. This protects the original file. To save again, fix the problem and restart Switchboard. What you see now comes from an earlier copy:\n{source}',
-    effectUnsavedEmpty:
-      'What this means: you can use Switchboard, but sessions you add and settings you change now will be gone once you quit. This protects the original file. To save again, fix the problem and restart Switchboard. There was no earlier copy to use, so the session list starts out empty.',
+    effectUnsaved:
+      'What this means: you can use Switchboard, but sessions you add and settings you change now will be gone once you quit. This protects the original file. To save again, fix the problem and restart Switchboard.',
+    effectFailing:
+      'What this means: writing to the disk failed. It may be full. You can use Switchboard, and it will try again whenever something changes and when you quit. If that keeps failing, sessions you add and settings you change now will be lost.',
+    fromCopy: 'What you see now comes from an earlier copy:\n{source}',
+    fromNothing: 'There was no earlier copy to use, so the session list starts out empty.',
     keptAs: 'The original file was kept as:\n{path}',
     untouched: 'The original file is still in its place and has not been changed:\n{path}',
+    gone: 'The original file is no longer in its place:\n{path}',
   },
 
   shell: {
