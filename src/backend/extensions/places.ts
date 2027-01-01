@@ -6,7 +6,10 @@ import path from 'node:path';
 
 export const HOME = os.homedir();
 
-export const CLAUDE_HOME = path.join(HOME, '.claude');
+/** Both CLIs can be told to live elsewhere; sessions inherit these variables, so look where they do. */
+export const CLAUDE_HOME = process.env.CLAUDE_CONFIG_DIR || path.join(HOME, '.claude');
+export const CODEX_HOME = process.env.CODEX_HOME || path.join(HOME, '.codex');
+
 export const CLAUDE_PLUGINS = path.join(CLAUDE_HOME, 'plugins');
 export const PERSONAL_SKILLS = path.join(CLAUDE_HOME, 'skills');
 /** Skills synced from claude.ai live inside the personal folder, one sub-folder per account. */
@@ -17,9 +20,8 @@ export const CLOUD_SKILLS = path.join(PERSONAL_SKILLS, 'synced');
  * <repo>/.agents/skills. ~/.codex/skills is not documented, but Codex's own installer writes there.
  */
 export const SHARED_SKILLS = path.join(HOME, '.agents', 'skills');
-export const CODEX_SKILL_FOLDERS = [SHARED_SKILLS, path.join(HOME, '.codex', 'skills')];
+export const CODEX_SKILL_FOLDERS = [SHARED_SKILLS, path.join(CODEX_HOME, 'skills')];
 
-export const CODEX_HOME = process.env.CODEX_HOME || path.join(HOME, '.codex');
 /** plugins/cache/<marketplace>/<plugin>/<version> */
 export const CODEX_PLUGIN_CACHE = path.join(CODEX_HOME, 'plugins', 'cache');
 /** Checked-out copies of git marketplaces. */
