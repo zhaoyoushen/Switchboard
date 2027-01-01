@@ -173,6 +173,15 @@ test('unix: closing does not wait for ever', async (t) => {
   await closed;
 });
 
+test('a late hook of a process that has ended does not revive the session', (t) => {
+  const { session, exit } = fakeSession(t, { spec: { detector: 'hooks' } });
+  session.hookEvent({ hook_event_name: 'UserPromptSubmit', prompt: 'hi' });
+  assert.equal(session.view.phase, 'working');
+  exit(0);
+  session.hookEvent({ hook_event_name: 'UserPromptSubmit', prompt: 'hi' });
+  assert.equal(session.view.phase, 'ended');
+});
+
 const resuming = (t: TestContext) =>
   fakeSession(t, { spec: { detector: 'hooks' }, saved: { resumeToken: 'old', memo: { transcript: __filename } }, resume: true });
 
