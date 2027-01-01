@@ -7,7 +7,7 @@ import type { TestContext } from 'node:test';
 import { pretend, standInProgram, withEnv } from './platform';
 
 /** Something that can be called, constructed and asked for any property, and does nothing. */
-const inert: any = new Proxy(function () {}, {
+export const inert: any = new Proxy(function () {}, {
   get: (_target, name) => (name === Symbol.toPrimitive ? () => '' : name === 'then' ? undefined : inert),
   apply: () => inert,
   construct: () => inert,
