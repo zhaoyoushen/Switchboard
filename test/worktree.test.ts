@@ -17,7 +17,8 @@ function repository(t: TestContext) {
   const teardown: (() => Promise<void>)[] = []; // sessions must end before their folders can go (Windows)
   t.after(async () => {
     for (const step of teardown) await step();
-    fs.rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    // Not rmSync: its retries would hold up node-pty, which needs the event loop to end a process there.
+    await fs.promises.rm(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   });
   const repo = path.join(base, 'app');
   const git = (...args: string[]) => execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...args], { encoding: 'utf8' });
