@@ -181,6 +181,7 @@ export const zh = {
     finishedTitle: '🟢 {name} 已完成',
     finishedBody: '本轮任务结束',
     quit: '退出',
+    ok: '确定',
     cancel: '取消',
     quitQuestion: '还有 {n} 个会话正在运行或等待处理',
     quitDetail: '退出会结束所有 agent 进程。下次打开 Switchboard 时会自动恢复这些会话（Claude / Codex 会恢复上下文）。',

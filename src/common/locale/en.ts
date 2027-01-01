@@ -182,6 +182,7 @@ export const en: Wording = {
     finishedTitle: '🟢 {name} finished',
     finishedBody: 'Turn finished',
     quit: 'Quit',
+    ok: 'OK',
     cancel: 'Cancel',
     quitQuestion: '{n} session(s) are still running or waiting',
     quitDetail: 'Quitting stops every agent process. They come back the next time Switchboard starts (Claude / Codex keep their context).',

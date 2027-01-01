@@ -1,5 +1,5 @@
 import { pluginKey, type SkillEntry, type SkillOrigin } from '../../common/model';
-import { backend, savePrefs, state, t } from '../app';
+import { backend, confirmed, savePrefs, state, t } from '../app';
 import { byId, make } from '../dom';
 import type { ExtPanel } from './panel';
 import { CLI_LABEL, foldedText, matches, type Page } from './shared';
@@ -148,7 +148,7 @@ export class SkillsPage implements Page {
   private async mirror(skill: SkillEntry) {
     const panel = this.panel;
     if (panel.busy) return;
-    if (skill.mirrored && !confirm(t('ext.confirmRemirror', { name: skill.name }))) return;
+    if (skill.mirrored && !(await confirmed(t('ext.confirmRemirror', { name: skill.name })))) return;
     panel.setBusy(true);
     const outcome = await backend.call('ext.mirror', skill.doc);
     panel.setBusy(false);

@@ -1,5 +1,5 @@
 import { CUSTOM_AGENT_TEMPLATE, MAX_SETTLE_MS, MIN_SETTLE_MS, type AgentSpec } from '../common/model';
-import { agentOf, backend, noteText, refreshAgents, state, t } from './app';
+import { agentOf, backend, confirmed, noteText, refreshAgents, state, t } from './app';
 import { byId, make } from './dom';
 
 /** Hooks report the state exactly; only the other detectors use the pattern and the timeout. */
@@ -148,7 +148,7 @@ export class AgentsDialog {
 
   private async remove() {
     const draft = this.draft;
-    if (!draft || draft.stock || !confirm(t('agents.confirmRemove', { name: draft.label }))) return;
+    if (!draft || draft.stock || !(await confirmed(t('agents.confirmRemove', { name: draft.label })))) return;
     state.agents = await backend.call('agent.remove', draft.id);
     this.edit(state.agents[0]);
     this.changed();

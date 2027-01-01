@@ -1,5 +1,5 @@
 import { isBusy, isCalm, VIEW_MODES, type Phase, type SessionView } from '../common/model';
-import { backend, savePrefs, state, t } from './app';
+import { backend, confirmed, savePrefs, state, t } from './app';
 import { byId } from './dom';
 import type { RailEntry } from './rail';
 import { Tile, type TileOwner } from './tile';
@@ -128,9 +128,9 @@ export class Board implements TileOwner {
     this.toggleZoom(tile.view.id);
   }
 
-  closeRequested(tile: Tile) {
+  async closeRequested(tile: Tile) {
     const { id, title, phase } = tile.view;
-    if (isBusy(phase) && !confirm(t('tile.confirmClose', { name: title }))) return;
+    if (isBusy(phase) && !(await confirmed(t('tile.confirmClose', { name: title })))) return;
     void backend.call('session.close', id);
   }
 

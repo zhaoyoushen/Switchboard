@@ -28,6 +28,9 @@ export async function refreshAgents(): Promise<AgentView[]> {
   return state.agents;
 }
 
+/** confirm(), in the language of the app. The sessions go on while the question is open. */
+export const confirmed = (question: string) => backend.call('dialog.confirm', question);
+
 export const agentOf = (id: string) => state.agents.find((agent) => agent.id === id);
 
 // ── Wording ──

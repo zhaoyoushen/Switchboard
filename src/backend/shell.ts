@@ -10,6 +10,12 @@ const APP_NAME = 'Switchboard';
 /** A page that crashes again this soon after a reload is given a pause before the next one. */
 const CRASH_LOOP_MS = 10_000;
 
+/**
+ * A button label that is shown as it is. GTK replaces labels it knows, like "Cancel" and "OK", by its own in the
+ * language of the system; an invisible character at the end keeps it from recognising them.
+ */
+export const button = (label: string) => (process.platform === 'linux' ? `${label}\u200b` : label);
+
 export interface ShellServices {
   locale(): Locale;
   say(key: TextKey, vars?: Vars): string;
@@ -81,8 +87,23 @@ export class Shell {
     const place = keptAs ? say('state.keptAs', { path: keptAs }) : say(why === 'missing' ? 'state.gone' : 'state.untouched', { path: file });
     const detail = [say(reason[why]), effect, place];
     dialog
-      .showMessageBox({ type: 'warning', title: APP_NAME, message, detail: detail.join('\n\n'), buttons: [say('state.ok')], signal: this.notices.signal })
+      .showMessageBox({ type: 'warning', title: APP_NAME, message, detail: detail.join('\n\n'), buttons: [button(say('state.ok'))], signal: this.notices.signal })
       .catch((err) => console.error('[window] could not show a notice', err));
+  }
+
+  /** What confirm() does in a page, with buttons in the language of the app. One question at a time. */
+  async confirm(message: string): Promise<boolean> {
+    const window = this.window;
+    if (!window || this.asking) return false;
+    const { say } = this.services;
+    this.asking = true;
+    try {
+      const buttons = [say('shell.ok'), say('shell.cancel')].map(button);
+      const { response } = await dialog.showMessageBox(window, { type: 'question', title: APP_NAME, message, buttons, defaultId: 0, cancelId: 1, noLink: true });
+      return response === 0;
+    } finally {
+      this.asking = false;
+    }
   }
 
   reveal() {
@@ -228,7 +249,7 @@ export class Shell {
         title: APP_NAME,
         message: say('shell.quitQuestion', { n: busy }),
         detail: say('shell.quitDetail'),
-        buttons: [say('shell.quit'), say('shell.cancel')],
+        buttons: [say('shell.quit'), say('shell.cancel')].map(button),
         defaultId: 1,
         cancelId: 1,
       });

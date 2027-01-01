@@ -68,6 +68,7 @@ export function wireIpc(ctx: IpcContext) {
     });
     return picked.canceled ? null : (picked.filePaths[0] ?? null);
   });
+  answer('dialog.confirm', (question) => shell.confirm(String(question ?? '')));
 
   // ── Agents ──
   answer('agent.all', () => {

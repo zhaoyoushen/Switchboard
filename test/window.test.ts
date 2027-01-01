@@ -1,14 +1,18 @@
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import Module from 'node:module';
+import fs from 'node:fs';
+import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import type * as ShellModule from '../src/backend/shell';
 import type { SessionView } from '../src/common/model';
 import { inert } from './entry';
+import { pretend } from './platform';
 
 const pages: EventEmitter[] = [];
 const windows: (EventEmitter & { closed: number })[] = [];
 const answers: ((answer: { response: number }) => void)[] = [];
+const asked: any[] = [];
 let reloads = 0;
 
 class FakeWindow extends EventEmitter {
@@ -30,7 +34,7 @@ class FakeWindow extends EventEmitter {
 }
 const electron: Record<string | symbol, unknown> = {
   BrowserWindow: FakeWindow,
-  dialog: { showMessageBox: () => new Promise((resolve) => answers.push(resolve)) },
+  dialog: { showMessageBox: (_window: unknown, box: unknown) => new Promise((resolve) => (asked.push(box), answers.push(resolve))) },
 };
 const loader = Module as unknown as { _load(request: string, ...rest: unknown[]): unknown };
 const load = loader._load;
@@ -88,4 +92,29 @@ test('a page that crashes is loaded again, more slowly when it keeps crashing, a
   page.emit('render-process-gone', {}, { reason: 'crashed' });
   t.mock.timers.tick(20_000);
   assert.equal(reloads, 2);
+});
+
+for (const [platform, mark] of [['linux', '\u200b'], ['win32', '']] as const) {
+  test(`D15: ${platform}: questions carry labels of our own, and Esc means no`, async (t) => {
+    pretend(t, platform);
+    const { shell, close } = opened(t);
+    const first = shell.confirm('remove?');
+    assert.equal(await shell.confirm('another?'), false); // not on top of each other
+    assert.deepEqual(asked.at(-1).buttons, [`shell.ok${mark}`, `shell.cancel${mark}`]);
+    assert.deepEqual([asked.at(-1).message, asked.at(-1).cancelId], ['remove?', 1]);
+    answers[0]({ response: 0 });
+    assert.equal(await first, true);
+    const second = shell.confirm('remove?');
+    answers[1]({ response: 1 });
+    assert.equal(await second, false);
+    close();
+    assert.deepEqual(asked.at(-1).buttons, [`shell.quit${mark}`, `shell.cancel${mark}`]);
+    answers[2]({ response: 1 });
+  });
+}
+
+test('D15: the page never asks with boxes of its own, which are in the language of the system', () => {
+  for (const name of fs.readdirSync('src/ui', { recursive: true }) as string[]) {
+    if (name.endsWith('.ts')) assert.doesNotMatch(fs.readFileSync(path.join('src/ui', name), 'utf8'), /(?<![.\w])(confirm|alert|prompt)\((?!\))/, name);
+  }
 });

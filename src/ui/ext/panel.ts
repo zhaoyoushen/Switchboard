@@ -1,5 +1,5 @@
 import { CLIS, pluginKey, type Cli, type Inventory, type PluginEntry, type PluginVerb, type Reach, type SessionView } from '../../common/model';
-import { backend, t } from '../app';
+import { backend, confirmed, t } from '../app';
 import { byId } from '../dom';
 import { MarketPage } from './marketPage';
 import { PluginsPage } from './pluginsPage';
@@ -147,7 +147,7 @@ export class ExtPanel {
   async run(verb: PluginVerb, plugin: { cli: Cli; id: string; name: string }, reach: Reach, project?: string, approved?: string): Promise<void> {
     if (this.busy) return;
     const { cli, id, name } = plugin;
-    if (verb === 'uninstall' && !approved && !confirm(t('ext.confirmUninstall', { name }))) return;
+    if (verb === 'uninstall' && !approved && !(await confirmed(t('ext.confirmUninstall', { name })))) return;
 
     const verbName = t(`ext.verb.${verb}`);
     this.setBusy(true);
@@ -158,7 +158,7 @@ export class ExtPanel {
     if (outcome.approval) {
       // the marketplace wants to run a command: show it, and repeat with its digest if the user agrees
       const { command, digest } = outcome.approval;
-      if (confirm(t('ext.confirmCommand', { name, cmd: command }))) return this.run(verb, plugin, reach, project, digest);
+      if (await confirmed(t('ext.confirmCommand', { name, cmd: command }))) return this.run(verb, plugin, reach, project, digest);
       this.status('');
       return;
     }
@@ -191,7 +191,7 @@ export class ExtPanel {
 
   private async rebootStale() {
     const sessions = this.staleSessions();
-    if (!sessions.length || !confirm(t('ext.confirmReboot', { n: sessions.length, who: this.staleNames() }))) return;
+    if (!sessions.length || !(await confirmed(t('ext.confirmReboot', { n: sessions.length, who: this.staleNames() })))) return;
     await Promise.all(sessions.map((view) => this.host.reboot(view.id)));
     this.stale.clear();
     this.remindReboot();

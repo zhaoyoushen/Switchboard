@@ -27,6 +27,7 @@ export interface Calls {
   'prefs.get'(): Prefs;
   'prefs.patch'(patch: Partial<Prefs>): Prefs;
   'dialog.folder'(startAt?: string): string | null;
+  'dialog.confirm'(question: string): boolean;
   'ext.inventory'(): Inventory;
   'ext.catalog'(cli: Cli, fresh: boolean): CatalogPage;
   'ext.syncMarkets'(cli: Cli): OpOutcome;
@@ -67,6 +68,7 @@ const callNames: Record<keyof Calls, true> = {
   'prefs.get': true,
   'prefs.patch': true,
   'dialog.folder': true,
+  'dialog.confirm': true,
   'ext.inventory': true,
   'ext.catalog': true,
   'ext.syncMarkets': true,
