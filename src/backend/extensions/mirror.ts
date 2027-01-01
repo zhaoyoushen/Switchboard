@@ -25,9 +25,9 @@ export function mirrorToCodex(doc: string): OpOutcome {
     if (path.basename(doc).toLowerCase() !== SKILL_DOC.toLowerCase() || !fs.existsSync(doc)) {
       return { ok: false, text: `not a SKILL.md: ${doc}` };
     }
-    const from = path.dirname(doc);
-    const name = path.basename(from);
-    if (!/^[\w.-]+$/.test(name)) return { ok: false, text: `bad skill folder name: ${name}` };
+    const from = path.dirname(path.resolve(doc));
+    const name = path.basename(from); // of a folder that exists, so it is a good name for the copy as well
+    if (!name) return { ok: false, text: `not in a folder of its own: ${doc}` };
 
     const to = path.join(SHARED_SKILLS, name);
     // Either folder may be reached through a link: replacing the copy must never remove the original.

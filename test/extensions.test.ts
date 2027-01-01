@@ -87,3 +87,12 @@ test('a CLI that hangs is ended, with what it started, and answered for', async 
   for (let n = 0; n < 50 && alive(); n++) await new Promise((resolve) => setTimeout(resolve, 100));
   assert.equal(alive(), false);
 });
+
+test('D10: a skill in a folder with any name is copied', () => {
+  for (const name of ['中文 技能', 'with space', "it's (new) & 100%"]) {
+    assert.deepEqual(mirrorToCodex(skill(path.join(home, '.claude', 'skills', name), name)), { ok: true, text: path.join(shared, name) });
+    assert.ok(read(shared, name, 'SKILL.md').includes(name));
+  }
+  const inside = path.join(home, '.claude', 'skills', 'one', 'sub', '..', 'SKILL.md'); // never a name like ".."
+  assert.equal(mirrorToCodex(inside).text, path.join(shared, 'one'));
+});
