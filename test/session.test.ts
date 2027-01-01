@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import type * as NodePty from 'node-pty';
-import { CUSTOM_AGENT_TEMPLATE, type SessionView } from '../src/common/model';
+import { CUSTOM_AGENT_TEMPLATE, type AgentSpec, type SessionView } from '../src/common/model';
 import { forgetLocations } from '../src/backend/agents/which';
 import { LiveSession, type SessionEnv } from '../src/backend/terminal/session';
+import type { SavedSession } from '../src/backend/state';
 import { pretend } from './platform';
 
 /** Let pending promise callbacks run. */
@@ -13,10 +14,11 @@ const settle = () => new Promise((resolve) => setImmediate(resolve));
 const pty: typeof NodePty = require('node-pty');
 
 /** A session whose processes are stand-ins; `signals` and `kills` record what they are told. */
-function fakeSession(t: TestContext) {
+function fakeSession(t: TestContext, overrides: { spec?: Partial<AgentSpec>; saved?: Partial<SavedSession>; resume?: boolean } = {}) {
   type Exit = (end: { exitCode: number; signal?: number }) => void;
   const children: { pid: number; exits: Exit[]; kills: (string | undefined)[]; written: string[] }[] = [];
   const views: SessionView[] = [];
+  const remembered: SavedSession[] = [];
   const spawn = t.mock.method(pty, 'spawn', () => {
     const child = { pid: 1_000_000_000 + children.length, exits: [] as Exit[], kills: [] as (string | undefined)[], written: [] as string[] };
     children.push(child);
@@ -39,26 +41,26 @@ function fakeSession(t: TestContext) {
   });
   forgetLocations();
 
-  const spec = { ...CUSTOM_AGENT_TEMPLATE, id: 'x', label: 'x', exe: process.execPath };
+  const spec = { ...CUSTOM_AGENT_TEMPLATE, id: 'x', label: 'x', exe: process.execPath, ...overrides.spec };
   const env: SessionEnv = {
     locale: () => 'en',
     say: (key) => key,
     specFor: () => spec,
     hookConfig: () => '',
-    remember: () => {},
+    remember: (entry) => remembered.push(entry),
     onOutput: () => {},
     onChange: (view) => views.push(view),
   };
-  const saved = { id: 's', agent: 'x', title: 's', dir: process.cwd(), resumeToken: '', memo: {}, born: 0, extraArgs: '' };
+  const saved = { id: 's', agent: 'x', title: 's', dir: process.cwd(), resumeToken: '', memo: {}, born: 0, extraArgs: '', ...overrides.saved };
   const session = new LiveSession(saved, env);
-  session.start(false);
+  session.start(overrides.resume ?? false);
   const spawned = () => spawn.mock.callCount();
   /** Process number `n` ends, and its whole group with it unless `othersStay`. */
   const exit = (exitCode: number, signal?: number, n = 0, othersStay = false) => {
     if (!othersStay) gone.add(children[n].pid);
     children[n].exits.forEach((listener) => listener({ exitCode, signal }));
   };
-  return { session, children, signals, exit, views, spawned };
+  return { session, children, signals, exit, views, spawned, remembered };
 }
 
 const GROUP = -1_000_000_000;
@@ -168,4 +170,42 @@ test('unix: closing does not wait for ever', async (t) => {
   const closed = session.close();
   await pass(t, 5050);
   await closed;
+});
+
+const resuming = (t: TestContext) =>
+  fakeSession(t, { spec: { detector: 'hooks' }, saved: { resumeToken: 'old', memo: { transcript: __filename } }, resume: true });
+
+test('a conversation that cannot be resumed is replaced by a fresh one', (t) => {
+  const { session, exit, spawned } = resuming(t);
+  exit(1);
+  assert.equal(spawned(), 2);
+  assert.notEqual(session.view.resumeToken, 'old');
+  assert.equal(session.memo.transcript, '');
+});
+
+test('the conversation is kept when the fresh start fails just the same', (t) => {
+  const { session, exit, spawned, remembered } = resuming(t);
+  exit(1);
+  exit(1, undefined, 1);
+  assert.equal(spawned(), 2);
+  assert.equal(session.view.phase, 'ended');
+  assert.equal(remembered.at(-1)?.resumeToken, 'old');
+  assert.equal(remembered.at(-1)?.memo.transcript, __filename);
+});
+
+for (const [what, code, signal] of [['a signal', 0, 15], ['the exit code for one', 143, undefined]] as const) {
+  test(`unix: ${what} right after resuming does not give up the conversation`, (t) => {
+    pretend(t, 'linux');
+    const { session, exit, spawned } = resuming(t);
+    exit(code, signal);
+    assert.equal(spawned(), 1);
+    assert.equal(session.view.resumeToken, 'old');
+  });
+}
+
+test('windows: a high exit code right after resuming is a failure like any other', (t) => {
+  pretend(t, 'win32');
+  const { exit, spawned } = resuming(t);
+  exit(143);
+  assert.equal(spawned(), 2);
 });
