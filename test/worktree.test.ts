@@ -160,3 +160,16 @@ test('a worktree that is ready only when the app is quitting starts no agent', a
   assert.equal(hub.size, 0);
   assert.deepEqual(vault.sessions, []);
 });
+
+test('a repository reached by a path in another case leads to the same worktree', async (t) => {
+  const { repo, base } = repository(t);
+  const folder = await worktreeFor(repo, 'fix');
+  // As on a file system that ignores case: what is there is spelled App-fix, and was asked for as app-fix.
+  const { native } = fs.realpathSync;
+  t.mock.method(fs.realpathSync, 'native', (target: string) => (target === folder ? path.join(base, 'App-fix') : native(target)));
+  const { existsSync } = fs;
+  const asked: string[] = [];
+  t.mock.method(fs, 'existsSync', (target: string) => (asked.push(target), existsSync(target)));
+  await worktreeFor(repo, 'fix').catch(() => {});
+  assert.ok(asked.length > 0 && asked.every((target) => path.basename(target) === 'app-fix'), asked.join());
+});
