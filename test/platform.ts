@@ -28,7 +28,8 @@ export function withEnv(t: TestContext, values: Record<string, string | undefine
 export function standInProgram(t: TestContext): string {
   const program = '/stand-in/agent';
   const { statSync, accessSync } = fs;
-  t.mock.method(fs, 'statSync', (file: fs.PathLike, ...rest: []) => (file === program ? { isFile: () => true } : statSync(file, ...rest)));
+  const found = { isFile: () => true } as fs.Stats;
+  t.mock.method(fs, 'statSync', (file: fs.PathLike, ...rest: []) => (file === program ? found : statSync(file, ...rest)));
   t.mock.method(fs, 'accessSync', (file: fs.PathLike, ...rest: []) => (file === program ? undefined : accessSync(file, ...rest)));
   return program;
 }
