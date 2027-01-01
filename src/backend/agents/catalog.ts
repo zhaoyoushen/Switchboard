@@ -1,5 +1,5 @@
 import { keyed } from '../../common/locale';
-import { CUSTOM_AGENT_TEMPLATE, type AgentSpec, type AgentView, type Prefs } from '../../common/model';
+import { CUSTOM_AGENT_TEMPLATE, MIN_SETTLE_MS, type AgentSpec, type AgentView, type Prefs } from '../../common/model';
 import { locate } from './which';
 
 const STOCK: readonly AgentSpec[] = [
@@ -32,8 +32,6 @@ const STOCK: readonly AgentSpec[] = [
     setupHint: keyed('setup.codex'),
   },
 ];
-
-const MIN_SETTLE_MS = 500;
 
 export const isStock = (id: string) => STOCK.some((spec) => spec.id === id);
 

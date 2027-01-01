@@ -93,8 +93,9 @@ export const en: Wording = {
     stateDraft: 'New custom command (its installation is checked once saved)',
     stateFound: '✓ Found: {path}',
     stateMissing: '⚠ "{exe}" is not in PATH',
-    badPattern: 'Invalid regex: {why}',
-    needExe: 'Please enter a command',
+    badPattern: '"Waiting" keywords: not a valid regex. Correct it or clear the field. ({why})',
+    badSettle: 'Silence before a turn counts as finished: enter a number of at least {min}.',
+    needExe: 'Command: enter an executable name or a full path.',
     confirmRemove: 'Delete "{name}"?',
   },
 

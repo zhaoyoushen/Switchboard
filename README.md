@@ -4,7 +4,7 @@
 
 在一个窗口里集中管理多个命令行 AI agent 会话（Claude Code、Codex 或任意 CLI）。不用再手动开一堆终端、拖到屏幕上分块，也不用挨个切过去看哪个跑完了。
 
-每个会话一张卡片，内嵌真正的终端（ConPTY + xterm.js），颜色、快捷键、斜杠命令、权限确认菜单都和原生终端一样，可以直接在卡片里输入下一条指令。
+每个会话一张卡片，内嵌真正的终端（node-pty + xterm.js，Windows 上是 ConPTY），颜色、快捷键、斜杠命令、权限确认菜单都和原生终端一样，可以直接在卡片里输入下一条指令。
 
 ## 状态圆点
 
@@ -29,7 +29,7 @@
   - 自适应：按会话数量自动排列。
 - **可选 git worktree**：新建会话时可以自动创建 worktree，几个 ticket 互不干扰。
 - **重启后恢复**：关闭时保存会话列表，下次启动用 `--resume` 接着之前的对话。
-- **提醒**：窗口不在前台时，会话变成 🟡 / 🟢 会弹 Windows 通知；托盘图标颜色跟随最需要处理的状态。
+- **提醒**：窗口不在前台时，会话变成 🟡 / 🟢 会弹系统通知；托盘图标颜色跟随最需要处理的状态。
 - **Agent 管理**：内置 Claude、Codex 预设，也可以添加任意命令（例如 `aider`、`gemini`、PowerShell 脚本）。
 - **Skills 面板**（📚 Skills，三个页签：Skills / 插件 / 市场）：
   - Skills：按来源列出本机所有 Claude Code skill——项目 `.claude/skills`、user（全局）`~/.claude/skills`、插件自带的、claude.ai 同步的（只读），还有 Codex 的 `~/.agents/skills` / `~/.codex/skills`。可按来源筛选；显示描述、已关闭 / 仅手动调用等标记，可以查看 SKILL.md 和打开所在文件夹。插件 skill 带 🧩 标签，点一下跳到对应插件。
@@ -57,18 +57,28 @@
 
 到 [Releases](https://github.com/zhaoyoushen/Switchboard/releases/latest) 下载 `Switchboard-<版本>-Setup.exe`，双击按向导安装（可选安装目录，会创建桌面和开始菜单快捷方式，可在「设置 → 应用」里卸载）。安装包没有签名，第一次运行时 Windows 可能弹出提示，点「更多信息 → 仍要运行」即可。
 
+Linux 版目前需要自己打包（见下）：得到一个免安装的 AppImage，`chmod +x` 后直接运行。
+
 ## 从源码运行
 
-需要：Windows 10/11、Node.js 20+，以及你要用的 agent CLI（例如 `npm i -g @anthropic-ai/claude-code`）。
+需要：Windows 10/11 或 Linux（x64）、Node.js 20+，以及你要用的 agent CLI（例如 `npm i -g @anthropic-ai/claude-code`）。
 
 ```bash
 npm install
 npm run dev          # 构建并启动
 npm run typecheck    # 类型检查
-npm run dist         # 打包成 release/<版本>/Switchboard-<版本>-Setup.exe
+npm test             # 单元测试
+npm run dist         # Windows：打包成 release/<版本>/Switchboard-<版本>-Setup.exe
+npm run dist:linux   # Linux：打包成 release/<版本>/Switchboard-<版本>-x86_64.AppImage
 ```
 
-数据保存在 `%APPDATA%\Switchboard\`。
+数据保存在 `%APPDATA%\Switchboard\`（Linux：`~/.config/Switchboard/`）。
+
+Linux 上的注意事项：
+
+- `npm install` 会现场编译 node-pty，需要 `python3`、`make` 和 `g++`。编译结果依赖本机的 glibc 版本，要给较旧的发行版用，就在较旧的系统上打包。
+- 如果启动时报 `The SUID sandbox helper binary was found, but is not configured correctly`（Ubuntu 24.04 起默认限制非特权 user namespace），用 `npm run dev -- --no-sandbox`。AppImage 会自己检测，只在沙箱不可用时关闭它。
+- 从桌面图标启动时，只能找到登录会话 `PATH` 里的 CLI。只在 `.bashrc` 里加的路径（例如 nvm）不算，可以在「Agents」里填绝对路径。
 
 ## 技术栈
 
@@ -78,7 +88,7 @@ Electron · TypeScript · esbuild · node-pty（ConPTY）· @xterm/xterm
 
 ## 现状
 
-- 只支持 Windows。
+- 支持 Windows 和 Linux（x64）。
 - Codex 适配器已经写好，但还没有在真实的 Codex 上测试过，欢迎反馈。
 
 ## 许可证
@@ -99,7 +109,7 @@ Electron · TypeScript · esbuild · node-pty（ConPTY）· @xterm/xterm
 
 One window to run and watch many CLI AI-agent sessions side by side: Claude Code, Codex, or any command-line tool. No more dragging a pile of terminal windows around and checking each one to see which has finished.
 
-Each session is a card with a real embedded terminal (ConPTY + xterm.js). Colors, shortcuts, slash commands and permission prompts behave exactly like a native terminal, and you type your next instruction right in the card.
+Each session is a card with a real embedded terminal (node-pty + xterm.js, on ConPTY under Windows). Colors, shortcuts, slash commands and permission prompts behave exactly like a native terminal, and you type your next instruction right in the card.
 
 ## Status dots
 
@@ -124,7 +134,7 @@ Each session is a card with a real embedded terminal (ConPTY + xterm.js). Colors
   - Auto: arranges itself to fit the number of sessions.
 - **Optional git worktree** per session, so parallel tickets don't step on each other.
 - **Resume after restart**: the session list is saved on quit, and conversations continue with `--resume` on the next launch.
-- **Alerts**: a Windows notification fires when a session turns 🟡 or 🟢 while the window is in the background. The tray icon shows the most urgent status.
+- **Alerts**: a system notification fires when a session turns 🟡 or 🟢 while the window is in the background. The tray icon shows the most urgent status.
 - **Agent manager**: Claude and Codex presets, plus any custom command (`aider`, `gemini`, a PowerShell script…).
 - **Skills panel** (📚 Skills, three tabs: Skills / Plugins / Marketplace):
   - Skills: every Claude Code skill on the machine, grouped by source — project `.claude/skills`, user (global) `~/.claude/skills`, skills bundled in plugins, skills synced from claude.ai (read-only), plus Codex's `~/.agents/skills` / `~/.codex/skills`. Filter by source; shows descriptions and tags (off / manual-only), opens the SKILL.md or its folder. Plugin skills carry a 🧩 tag that jumps to the plugin.
@@ -152,18 +162,28 @@ Each session is a card with a real embedded terminal (ConPTY + xterm.js). Colors
 
 Get `Switchboard-<version>-Setup.exe` from [Releases](https://github.com/zhaoyoushen/Switchboard/releases/latest). Run it and follow the installer (you can pick the install folder; it adds desktop and Start menu shortcuts and an uninstaller under Settings → Apps). The installer is unsigned, so Windows SmartScreen may warn on first launch: click "More info → Run anyway".
 
+For Linux you currently build the package yourself (see below): a single AppImage that runs without installing, after `chmod +x`.
+
 ## Build from source
 
-Requires Windows 10/11, Node.js 20+, and the agent CLIs you want to use (e.g. `npm i -g @anthropic-ai/claude-code`).
+Requires Windows 10/11 or Linux (x64), Node.js 20+, and the agent CLIs you want to use (e.g. `npm i -g @anthropic-ai/claude-code`).
 
 ```bash
 npm install
 npm run dev          # build and launch
 npm run typecheck
-npm run dist         # installer in release/<version>/
+npm test
+npm run dist         # Windows: installer in release/<version>/
+npm run dist:linux   # Linux: release/<version>/Switchboard-<version>-x86_64.AppImage
 ```
 
-Data lives in `%APPDATA%\Switchboard\`.
+Data lives in `%APPDATA%\Switchboard\` (Linux: `~/.config/Switchboard/`).
+
+On Linux:
+
+- `npm install` compiles node-pty, which takes `python3`, `make` and `g++`. The result depends on the glibc of the build machine; build on an older distribution to support older ones.
+- If startup fails with `The SUID sandbox helper binary was found, but is not configured correctly` (Ubuntu restricts unprivileged user namespaces since 24.04), use `npm run dev -- --no-sandbox`. The AppImage checks this itself and turns the sandbox off only where it cannot work.
+- Started from a desktop icon, the app only finds CLIs on the login session's `PATH`. Folders added in `.bashrc` alone (nvm, for one) do not count; enter an absolute path under "Agents" instead.
 
 ## Tech
 
@@ -173,7 +193,7 @@ Design notes and requirements (Chinese): [开发计划.md](开发计划.md).
 
 ## Status
 
-- Windows only.
+- Runs on Windows and Linux (x64).
 - The Codex adapter is written but not yet tested against a real Codex install. Feedback is welcome.
 
 ## License

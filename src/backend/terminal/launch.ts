@@ -40,12 +40,16 @@ const INHERITED_NOISE = [
   /^ELECTRON_/,
 ];
 
+/** Electron sets CHROME_DESKTOP to this on Linux. Browsers started by an agent would pass for Switchboard. */
+const OWN_DESKTOP_ENTRY = 'switchboard.desktop';
+
 export function childEnvironment(sessionId: string): Record<string, string> {
   const env: Record<string, string> = {};
   for (const [name, value] of Object.entries(process.env)) {
     if (value === undefined || INHERITED_NOISE.some((pattern) => pattern.test(name))) continue;
     env[name] = value;
   }
+  if (env.CHROME_DESKTOP === OWN_DESKTOP_ENTRY) delete env.CHROME_DESKTOP;
   env.COLORTERM = 'truecolor';
   env.SWB_SESSION_ID = sessionId;
   return env;

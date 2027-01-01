@@ -93,8 +93,9 @@ export const zh = {
     stateDraft: '新的自定义命令（保存后会检测是否已安装）',
     stateFound: '✓ 已找到：{path}',
     stateMissing: '⚠ 在 PATH 中找不到「{exe}」',
-    badPattern: '正则无效：{why}',
-    needExe: '请填写命令',
+    badPattern: '"等待中"关键词：正则无效，请改正或清空。（{why}）',
+    badSettle: '安静多久算本轮结束：请填写不小于 {min} 的数字。',
+    needExe: '命令：请填写可执行文件名或完整路径。',
     confirmRemove: '删除「{name}」？',
   },
 

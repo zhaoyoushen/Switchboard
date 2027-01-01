@@ -137,7 +137,7 @@ export class Shell {
       minHeight: 400,
       title: APP_NAME,
       backgroundColor: '#14161a',
-      icon: path.join(__dirname, 'icon.ico'),
+      icon: path.join(__dirname, process.platform === 'win32' ? 'icon.ico' : 'icon.png'),
       webPreferences: {
         preload: path.join(__dirname, 'preload.js'),
         contextIsolation: true,

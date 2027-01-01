@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { pathId } from '../extensions/places';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const CLOCK_SLACK_MS = 5000;
@@ -36,7 +37,7 @@ function header(file: string): any {
 export function latestRollout(dir: string, since: number): string | null {
   try {
     const root = path.join(process.env.CODEX_HOME || path.join(os.homedir(), '.codex'), 'sessions');
-    const wanted = path.resolve(dir).toLowerCase();
+    const wanted = pathId(dir);
     let winner: { id: string; touched: number } | null = null;
 
     for (const folder of [dayFolder(root, new Date()), dayFolder(root, new Date(Date.now() - DAY_MS))]) {
@@ -52,7 +53,7 @@ export function latestRollout(dir: string, since: number): string | null {
         const touched = fs.statSync(file).mtimeMs;
         if (touched < since - CLOCK_SLACK_MS || (winner && touched <= winner.touched)) continue;
         const head = header(file);
-        if (typeof head?.cwd !== 'string' || path.resolve(head.cwd).toLowerCase() !== wanted) continue;
+        if (typeof head?.cwd !== 'string' || pathId(head.cwd) !== wanted) continue;
         const id = typeof head.id === 'string' && head.id ? head.id : UUID_AT_END.exec(name)?.[1];
         if (id) winner = { id, touched };
       }

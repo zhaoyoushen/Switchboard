@@ -24,6 +24,8 @@ export interface HubServices {
 /** Owns every live session and relays what happens to them. */
 export class SessionHub {
   private readonly live = new Map<string, LiveSession>();
+  /** Processes of closed sessions that are still winding down. */
+  private readonly leaving = new Set<Promise<void>>();
   private readonly env: SessionEnv;
 
   constructor(
@@ -81,15 +83,17 @@ export class SessionHub {
   close(id: string) {
     const session = this.live.get(id);
     if (!session) return;
-    session.halt();
+    const gone = session.close();
+    this.leaving.add(gone);
+    void gone.then(() => this.leaving.delete(gone));
     this.live.delete(id);
     this.services.vault.dropSession(id);
     this.services.hooks.discard(id);
     this.listener.gone(id);
   }
 
-  reboot(id: string) {
-    this.live.get(id)?.reboot();
+  async reboot(id: string) {
+    await this.live.get(id)?.reboot();
   }
 
   type(id: string, data: string) {
@@ -108,8 +112,9 @@ export class SessionHub {
     this.live.get(id)?.hookEvent(event);
   }
 
-  haltAll() {
-    for (const session of this.live.values()) session.halt();
+  /** Stop every agent. Settles when all of them, including those closed a moment ago, are gone. */
+  async closeAll() {
+    await Promise.all([...this.leaving, ...Array.from(this.live.values(), (session) => session.close())]);
   }
 
   private admit(saved: SavedSession): LiveSession {

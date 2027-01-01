@@ -8,6 +8,7 @@ import { ClaudeTracker } from '../detect/claude';
 import type { SessionPort, Tracker } from '../detect/tracker';
 import type { SavedSession } from '../state';
 import { childEnvironment, commandLine, tokenize } from './launch';
+import { endProcessGroup } from './processGroup';
 
 /** Output kept per session so a reloaded window can replay it (characters). */
 const SCROLLBACK_CHARS = 1_000_000;
@@ -70,6 +71,10 @@ export class LiveSession implements SessionPort {
 
   private tracker: Tracker;
   private child: pty.IPty | null = null;
+  /** Settles once the process stopped last is gone; null when there is nothing to wait for. */
+  private gone: Promise<void> | null = null;
+  private closed = false;
+  private rebooting: Promise<void> | null = null;
   private readonly scrollback = new Scrollback(SCROLLBACK_CHARS);
   private cols = 120;
   private rows = 30;
@@ -139,10 +144,10 @@ export class LiveSession implements SessionPort {
       return this.refuse('fault.notInstalled', { exe: spec.exe, name: spec.label }, hint);
     }
 
-    const argv = [...tokenize(spec.baseArgs), ...this.tracker.launchArgs(resume), ...tokenize(view.extraArgs)];
-    const target = commandLine(program, argv);
     let child: pty.IPty;
     try {
+      const argv = [...tokenize(spec.baseArgs), ...this.tracker.launchArgs(resume), ...tokenize(view.extraArgs)];
+      const target = commandLine(program, argv);
       child = pty.spawn(target.file, target.args, {
         name: 'xterm-256color',
         cols: this.cols,
@@ -167,9 +172,11 @@ export class LiveSession implements SessionPort {
       this.print(data);
       this.tracker.output(data);
     });
-    child.onExit(({ exitCode }) => {
+    child.onExit((end) => {
       if (this.child !== child) return;
       this.child = null;
+      // Death by signal is reported apart from the exit code (Unix only); number it as shells do.
+      const exitCode = end.signal ? 128 + end.signal : end.exitCode;
       if (resume && exitCode !== 0 && Date.now() - launchedAt < RESUME_GRACE_MS) {
         this.print(`\r\n${AMBER}${this.env.say('session.resumeFailed')}${RESET}\r\n`);
         this.tracker.resumeRejected();
@@ -200,11 +207,18 @@ export class LiveSession implements SessionPort {
   }
 
   /** Kill and start again, picking up changes made to the agent definition in the meantime. */
-  reboot() {
-    this.halt();
+  reboot(): Promise<void> {
+    return (this.rebooting ??= this.restart().finally(() => (this.rebooting = null)));
+  }
+
+  private async restart() {
+    this.print(`\r\n${DIM}${this.env.say('session.rebootBanner')}${RESET}\r\n`);
+    // Two processes must not continue the same conversation: start once the old one is gone.
+    const gone = this.halt();
+    if (gone) await gone;
+    if (this.closed) return;
     this.spec = this.env.specFor(this.view.agent);
     this.tracker = trackerFor(this);
-    this.print(`\r\n${DIM}${this.env.say('session.rebootBanner')}${RESET}\r\n`);
     this.start();
   }
 
@@ -214,18 +228,33 @@ export class LiveSession implements SessionPort {
   }
 
   hookEvent(event: any) {
+    if (!this.child) return; // a late word from a process that has ended must not revive the session
     this.tracker.hookEvent(event);
   }
 
-  halt() {
+  /** Stop for good: a restart under way does not start the agent again. */
+  async close(): Promise<void> {
+    this.closed = true;
+    await this.halt();
+  }
+
+  /**
+   * Stop the process. Windows ends it at once, and there is nothing to wait for: node-pty reports the exit
+   * only a second later. Elsewhere the promise settles when the process and its group are gone.
+   */
+  private halt(): Promise<void> | null {
     const child = this.child;
     this.child = null;
     this.tracker.stop();
+    if (!child) return this.gone;
+
+    if (process.platform !== 'win32') return (this.gone = endProcessGroup(child.pid));
     try {
-      child?.kill();
+      child.kill();
     } catch {
       // already dead
     }
+    return this.gone;
   }
 
   private print(data: string) {

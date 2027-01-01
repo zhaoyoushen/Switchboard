@@ -124,7 +124,7 @@
           <ul id="agent-list"></ul>
           <button type="button" id="agent-add" data-t="agents.add"></button>
         </aside>
-        <form id="agent-form">
+        <form id="agent-form" novalidate><!-- checked in agentsDialog.ts: the browser would also refuse hidden fields, silently -->
           <p id="agent-state" class="state-line"></p>
           <div class="pair">
             <label><span data-t="agents.label"></span><input id="agent-label" autocomplete="off" /></label>
