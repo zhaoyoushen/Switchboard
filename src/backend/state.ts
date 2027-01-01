@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { DEFAULT_PREFS, type AgentSpec, type AgentTweak, type DetectorKind, type Prefs, type ViewMode } from '../common/model';
+import { DEFAULT_PREFS, VIEW_MODES, type AgentSpec, type AgentTweak, type DetectorKind, type Prefs, type ViewMode } from '../common/model';
 
 /** What is remembered about a session between runs. */
 export interface SavedSession {
@@ -33,16 +33,26 @@ function readJson(file: string): any {
   }
 }
 
+/** The state in `file`, or undefined when it is missing, damaged or of another schema. */
+function readDisk(file: string): Partial<Disk> | undefined {
+  const found = readJson(file);
+  return found?.schema === SCHEMA ? found : undefined;
+}
+
 const text = (value: unknown, fallback = '') => (typeof value === 'string' ? value : fallback);
 
 /**
  * Preferences and the session list, kept in one JSON file inside the user-data folder.
  * Changes are written a moment later, in one go, through a temp file.
+ *
+ * A file that cannot be used (damaged, or written by a newer version) is set aside under another name
+ * before anything is written, and the copy made at the last good start takes its place.
  */
 export class Vault {
   private current: Prefs = structuredClone(DEFAULT_PREFS);
   private roster: SavedSession[] = [];
   private timer: NodeJS.Timeout | null = null;
+  private closed = false;
   private readonly file: string;
 
   /** @param olderFiles state files of earlier versions, tried in order when no current file exists */
@@ -50,10 +60,22 @@ export class Vault {
     fs.mkdirSync(folder, { recursive: true });
     this.file = path.join(folder, FILE_NAME);
 
-    const found = readJson(this.file);
-    if (found?.schema === SCHEMA) {
+    const backup = `${this.file}.bak`;
+    const found = readDisk(this.file);
+    if (found) {
       this.adopt(found.prefs, found.sessions);
+      attempt('back up the state', () => fs.copyFileSync(this.file, backup));
       return;
+    }
+    if (fs.existsSync(this.file)) {
+      const aside = `${this.file}.unreadable-${Date.now()}`;
+      console.error(`[vault] ${FILE_NAME} cannot be used; keeping it as ${path.basename(aside)}`);
+      attempt('set the unusable state aside', () => fs.renameSync(this.file, aside));
+      const earlier = readDisk(backup);
+      if (earlier) {
+        this.adopt(earlier.prefs, earlier.sessions);
+        return;
+      }
     }
     for (const candidate of olderFiles) {
       const old = readJson(candidate);
@@ -92,35 +114,81 @@ export class Vault {
     if (this.roster.length !== before) this.touch();
   }
 
-  /** Write immediately (used on quit). */
+  /** Write one last time. Later changes are ignored: by then another instance may own the file. */
+  close() {
+    attempt('save', () => this.writeNow());
+    this.closed = true;
+  }
+
+  /** Write immediately. */
   writeNow() {
+    if (this.closed) return;
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
     const disk: Disk = { schema: SCHEMA, prefs: this.current, sessions: this.roster };
     const scratch = `${this.file}.part`;
-    fs.writeFileSync(scratch, JSON.stringify(disk, null, 2));
+    // flush: otherwise a power cut can leave the new name pointing at an empty file
+    fs.writeFileSync(scratch, JSON.stringify(disk, null, 2), { flush: true });
     fs.renameSync(scratch, this.file);
   }
 
   private touch() {
+    if (this.closed) return;
     this.timer ??= setTimeout(() => {
       this.timer = null;
-      try {
-        this.writeNow();
-      } catch (err) {
-        console.error('[vault] could not save', err);
-      }
+      attempt('save', () => this.writeNow());
     }, WRITE_DELAY_MS);
   }
 
-  private adopt(prefs: Partial<Prefs> | undefined, sessions: unknown) {
-    this.current = {
-      ...structuredClone(DEFAULT_PREFS),
-      ...(prefs ?? {}),
-      matrix: { ...DEFAULT_PREFS.matrix, ...(prefs?.matrix ?? {}) },
-    };
-    this.roster = Array.isArray(sessions) ? sessions.filter((s) => s && typeof s.id === 'string') : [];
+  private adopt(prefs: unknown, sessions: unknown) {
+    this.current = soundPrefs(prefs);
+    this.roster = Array.isArray(sessions) ? sessions.filter((s) => s && typeof s.id === 'string' && s.id).map(soundSession) : [];
   }
+}
+
+function attempt(what: string, work: () => void) {
+  try {
+    work();
+  } catch (err) {
+    console.error(`[vault] could not ${what}`, err);
+  }
+}
+
+// ── Values of the wrong kind (a file edited by hand, say) fall back to their defaults ──
+
+const kindOf = (value: unknown) => (Array.isArray(value) ? 'array' : value === null ? 'null' : typeof value);
+
+/** `given` laid over `defaults`, leaving out values whose kind does not match. Unknown names are kept. */
+function overlay<T extends object>(defaults: T, given: unknown): T {
+  const result: any = structuredClone(defaults);
+  if (kindOf(given) !== 'object') return result;
+  for (const [name, value] of Object.entries(given as object)) {
+    if (!(name in defaults) || kindOf(value) === kindOf(result[name])) result[name] = value;
+  }
+  return result;
+}
+
+function soundPrefs(given: unknown): Prefs {
+  const prefs = overlay(DEFAULT_PREFS, given);
+  prefs.matrix = overlay(DEFAULT_PREFS.matrix, prefs.matrix);
+  if (!VIEW_MODES.includes(prefs.view)) prefs.view = DEFAULT_PREFS.view;
+  prefs.userAgents = prefs.userAgents.filter((a) => a && typeof a.id === 'string' && typeof a.exe === 'string');
+  prefs.extraProjects = prefs.extraProjects.filter((p) => typeof p === 'string');
+  return prefs;
+}
+
+function soundSession(raw: any): SavedSession {
+  const memo = kindOf(raw.memo) === 'object' ? Object.entries(raw.memo).filter(([, value]) => typeof value === 'string') : [];
+  return {
+    id: raw.id,
+    agent: text(raw.agent, 'claude'),
+    title: text(raw.title),
+    dir: text(raw.dir),
+    resumeToken: text(raw.resumeToken),
+    memo: Object.fromEntries(memo) as Record<string, string>,
+    born: Number(raw.born) || Date.now(),
+    extraArgs: text(raw.extraArgs),
+  };
 }
 
 // ── Import of the 0.1 / 0.2 state file (state.json) ─────────────────────────
