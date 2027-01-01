@@ -168,6 +168,7 @@ export const zh = {
     emptyDir: '（空）',
     notGit: '不是 git 仓库：{dir}',
     worktree: '创建 worktree 失败：{why}',
+    worktreeTaken: '{dir} 已经存在，但不是这个仓库的 worktree。请换一个会话名称。',
     dirGone: '工作目录不存在：{dir}',
     spawn: '无法启动 {name}（{exe}）：{why}',
   },

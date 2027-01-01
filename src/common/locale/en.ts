@@ -168,6 +168,7 @@ export const en: Wording = {
     emptyDir: '(empty)',
     notGit: 'Not a git repository: {dir}',
     worktree: 'Could not create the worktree: {why}',
+    worktreeTaken: '{dir} already exists and is not a worktree of this repository. Choose another session name.',
     dirGone: 'Working directory does not exist: {dir}',
     spawn: 'Could not start {name} ({exe}): {why}',
   },
