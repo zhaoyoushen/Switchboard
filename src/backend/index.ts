@@ -66,7 +66,8 @@ app.on('second-instance', () => shell.reveal());
 app.on('window-all-closed', () => app.quit());
 app.on('before-quit', () => shell.allowClose());
 app.on('will-quit', (event) => {
-  event.preventDefault();
+  // Windows ends the agents at once, so there the app just quits; see leave() for the others.
+  if (process.platform !== 'win32') event.preventDefault();
   void (leaving ??= leave());
 });
 
@@ -81,6 +82,7 @@ async function leave() {
   hooks.close();
   vault.close();
   shell.dispose();
+  if (process.platform === 'win32') return;
   app.releaseSingleInstanceLock(); // the app can be opened again while the last agents wind down
   await agentsGone;
   app.exit();

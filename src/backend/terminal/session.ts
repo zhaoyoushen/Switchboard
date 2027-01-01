@@ -8,13 +8,10 @@ import { ClaudeTracker } from '../detect/claude';
 import type { SessionPort, Tracker } from '../detect/tracker';
 import type { SavedSession } from '../state';
 import { childEnvironment, commandLine, tokenize } from './launch';
+import { endProcessGroup } from './processGroup';
 
 /** Output kept per session so a reloaded window can replay it (characters). */
 const SCROLLBACK_CHARS = 1_000_000;
-/** How long a closed process may take to wind down before it is killed outright (not needed on Windows). */
-const HANGUP_GRACE_MS = 3000;
-/** Nobody waits longer than this for a process to go away. */
-const EXIT_WAIT_MS = 5000;
 /** A resumed process that dies with an error this quickly is taken as "nothing to resume". */
 const RESUME_GRACE_MS = 8000;
 
@@ -74,8 +71,8 @@ export class LiveSession implements SessionPort {
 
   private tracker: Tracker;
   private child: pty.IPty | null = null;
-  /** Settles once the process stopped last is gone. */
-  private gone: Promise<void> = Promise.resolve();
+  /** Settles once the process stopped last is gone; null when there is nothing to wait for. */
+  private gone: Promise<void> | null = null;
   private closed = false;
   private rebooting: Promise<void> | null = null;
   private readonly scrollback = new Scrollback(SCROLLBACK_CHARS);
@@ -217,7 +214,8 @@ export class LiveSession implements SessionPort {
   private async restart() {
     this.print(`\r\n${DIM}${this.env.say('session.rebootBanner')}${RESET}\r\n`);
     // Two processes must not continue the same conversation: start once the old one is gone.
-    await this.halt();
+    const gone = this.halt();
+    if (gone) await gone;
     if (this.closed) return;
     this.spec = this.env.specFor(this.view.agent);
     this.tracker = trackerFor(this);
@@ -235,27 +233,22 @@ export class LiveSession implements SessionPort {
   }
 
   /** Stop for good: a restart under way does not start the agent again. */
-  close(): Promise<void> {
+  async close(): Promise<void> {
     this.closed = true;
-    return this.halt();
+    await this.halt();
   }
 
-  /** Stop the process. The promise settles when it is gone (or, should it cling on, after a while). */
-  private halt(): Promise<void> {
+  /**
+   * Stop the process. Windows ends it at once, and there is nothing to wait for: node-pty reports the exit
+   * only a second later. Elsewhere the promise settles when the process and its group are gone.
+   */
+  private halt(): Promise<void> | null {
     const child = this.child;
     this.child = null;
     this.tracker.stop();
     if (!child) return this.gone;
 
-    this.gone = new Promise((resolve) => {
-      const timers = [setTimeout(resolve, EXIT_WAIT_MS)];
-      // Windows ends the process at once; elsewhere kill() only hangs up, which a process may ignore.
-      if (process.platform !== 'win32') timers.push(setTimeout(() => child.kill('SIGKILL'), HANGUP_GRACE_MS));
-      child.onExit(() => {
-        timers.forEach(clearTimeout);
-        resolve();
-      });
-    });
+    if (process.platform !== 'win32') return (this.gone = endProcessGroup(child.pid));
     try {
       child.kill();
     } catch {

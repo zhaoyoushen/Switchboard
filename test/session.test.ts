@@ -12,17 +12,31 @@ const settle = () => new Promise((resolve) => setImmediate(resolve));
 // The module object itself: an `import *` would be a read-only view that cannot be mocked.
 const pty: typeof NodePty = require('node-pty');
 
-/** A session whose process is a stand-in that records what it is told. */
+/** A session whose processes are stand-ins; `signals` and `kills` record what they are told. */
 function fakeSession(t: TestContext) {
-  const kills: (string | undefined)[] = [];
-  const exits: ((end: { exitCode: number; signal?: number }) => void)[] = [];
+  type Exit = (end: { exitCode: number; signal?: number }) => void;
+  const children: { pid: number; exits: Exit[]; kills: (string | undefined)[]; written: string[] }[] = [];
   const views: SessionView[] = [];
-  const child = {
-    onData: () => {},
-    onExit: (listener: (typeof exits)[number]) => exits.push(listener),
-    kill: (signal?: string) => kills.push(signal),
-  };
-  const spawn = t.mock.method(pty, 'spawn', () => child);
+  const spawn = t.mock.method(pty, 'spawn', () => {
+    const child = { pid: 1_000_000_000 + children.length, exits: [] as Exit[], kills: [] as (string | undefined)[], written: [] as string[] };
+    children.push(child);
+    return {
+      pid: child.pid,
+      onData: () => {},
+      onExit: (listener: Exit) => child.exits.push(listener),
+      kill: (signal?: string) => child.kills.push(signal),
+      write: (data: string) => child.written.push(data),
+    };
+  });
+
+  // The process groups of the stand-ins, as process.kill sees them.
+  const gone = new Set<number>();
+  const signals: [pid: number, signal: unknown][] = [];
+  t.mock.method(process, 'kill', (target: number, signal: unknown) => {
+    if (gone.has(Math.abs(target))) throw Object.assign(new Error('ESRCH'), { code: 'ESRCH' });
+    if (signal !== 0) signals.push([target, signal]);
+    return true;
+  });
   forgetLocations();
 
   const spec = { ...CUSTOM_AGENT_TEMPLATE, id: 'x', label: 'x', exe: process.execPath };
@@ -39,72 +53,119 @@ function fakeSession(t: TestContext) {
   const session = new LiveSession(saved, env);
   session.start(false);
   const spawned = () => spawn.mock.callCount();
-  const exit = (exitCode: number, signal?: number) => exits.forEach((listener) => listener({ exitCode, signal }));
-  return { session, kills, exit, views, spawned };
+  /** Process number `n` ends, and its whole group with it unless `othersStay`. */
+  const exit = (exitCode: number, signal?: number, n = 0, othersStay = false) => {
+    if (!othersStay) gone.add(children[n].pid);
+    children[n].exits.forEach((listener) => listener({ exitCode, signal }));
+  };
+  return { session, children, signals, exit, views, spawned };
 }
 
-test('unix: a closed process that ignores the hangup is killed', (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
-  const { session, kills } = fakeSession(t);
+const GROUP = -1_000_000_000;
+
+/** Let mocked time pass, with a look at the promises in between. */
+async function pass(t: TestContext, ms: number) {
+  for (let done = 0; done < ms; done += 50) {
+    t.mock.timers.tick(50);
+    await settle();
+  }
+}
+
+test('unix: a closed process that ignores the hangup is killed', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const { session, signals } = fakeSession(t);
   pretend(t, 'linux');
   void session.close();
-  assert.deepEqual(kills, [undefined]);
-  t.mock.timers.tick(3000);
-  assert.deepEqual(kills, [undefined, 'SIGKILL']);
+  await pass(t, 2900);
+  assert.deepEqual(signals, [[GROUP, 'SIGHUP']]);
+  await pass(t, 200);
+  assert.deepEqual(signals, [[GROUP, 'SIGHUP'], [GROUP, 'SIGKILL']]);
 });
 
-test('unix: a process that left in time is not killed again', (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
-  const { session, kills, exit } = fakeSession(t);
+test('unix: a process that left in time is not killed again', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const { session, signals, exit } = fakeSession(t);
   pretend(t, 'linux');
-  void session.close();
+  const closed = session.close();
   exit(0, 1);
-  t.mock.timers.tick(3000);
-  assert.deepEqual(kills, [undefined]);
+  await pass(t, 50);
+  await closed;
+  await pass(t, 4000);
+  assert.deepEqual(signals, [[GROUP, 'SIGHUP']]);
 });
 
-test('windows: closing kills once, without a signal', (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
-  const { session, kills } = fakeSession(t);
-  pretend(t, 'win32');
+test('unix: what a wrapper leaves behind is killed too', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const { session, signals, exit } = fakeSession(t);
+  pretend(t, 'linux');
   void session.close();
-  t.mock.timers.tick(3000);
-  assert.deepEqual(kills, [undefined]);
+  exit(0, 1, 0, true);
+  await pass(t, 3100);
+  assert.deepEqual(signals, [[GROUP, 'SIGHUP'], [GROUP, 'SIGKILL']]);
+});
+
+test('windows: closing kills once, without a signal, and waits for nothing', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const { session, children, signals } = fakeSession(t);
+  pretend(t, 'win32');
+  await session.close(); // although no exit has been reported
+  await pass(t, 3100);
+  assert.deepEqual(children[0].kills, [undefined]);
+  assert.deepEqual(signals, []);
+});
+
+test('windows: a restart is immediate, and the late exit of the old process is ignored', (t) => {
+  const { session, children, exit, views, spawned } = fakeSession(t);
+  pretend(t, 'win32');
+  void session.reboot();
+  assert.equal(spawned(), 2);
+  exit(1, undefined, 0);
+  assert.equal(views.some((view) => view.phase === 'ended'), false);
+  session.type('hello');
+  assert.deepEqual(children[1].written, ['hello']);
 });
 
 test('exit codes are passed on; death by signal is numbered as in a shell', (t) => {
   const plain = fakeSession(t);
   plain.exit(3);
   assert.equal(plain.views.at(-1)?.exitCode, 3);
+  t.mock.restoreAll();
   const signalled = fakeSession(t);
   signalled.exit(0, 9);
   assert.equal(signalled.views.at(-1)?.exitCode, 137);
 });
 
-test('a restart waits for the old process before it starts a new one', async (t) => {
-  const { session, exit, spawned } = fakeSession(t);
+test('unix: a restart waits for the old process before it starts a new one', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const { session, exit, spawned, views } = fakeSession(t);
+  pretend(t, 'linux');
   void session.reboot();
   void session.reboot(); // an impatient second click changes nothing
-  await settle();
+  await pass(t, 500);
   assert.equal(spawned(), 1);
   exit(0, 1);
-  await settle();
+  await pass(t, 100);
   assert.equal(spawned(), 2);
+  assert.equal(views.some((view) => view.phase === 'ended'), false);
 });
 
-test('a session closed during its restart stays closed', async (t) => {
+test('unix: a session closed during its restart stays closed', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   const { session, exit, spawned } = fakeSession(t);
+  pretend(t, 'linux');
   const rebooted = session.reboot();
   const closed = session.close();
   exit(0, 1);
+  await pass(t, 100);
   await Promise.all([rebooted, closed]);
   assert.equal(spawned(), 1);
 });
 
-test('closing does not wait for ever', async (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
+test('unix: closing does not wait for ever', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   const { session } = fakeSession(t);
+  pretend(t, 'linux');
   const closed = session.close();
-  t.mock.timers.tick(5000);
+  await pass(t, 5050);
   await closed;
 });
