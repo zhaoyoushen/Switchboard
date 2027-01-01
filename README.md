@@ -76,7 +76,8 @@ npm run dist:linux   # Linux：打包成 release/<版本>/Switchboard-<版本>-x
 
 Linux 上的注意事项：
 
-- `npm install` 会现场编译 node-pty，需要 `python3`、`make` 和 `g++`。编译结果依赖本机的 glibc 版本，要给较旧的发行版用，就在较旧的系统上打包。
+- `npm install` 会现场编译 node-pty，需要 `python3`、`make` 和 `g++`。
+- 打包出的 AppImage 需要 glibc 2.35 或更新（Ubuntu 22.04 起），与打包机器的系统版本无关：`dist:linux` 会下载固定版本的 [Zig](https://ziglang.org)（约 55 MB，校验 SHA-256，缓存在 `node_modules/.cache`），用它按旧版 glibc 重新编译 node-pty；包里有任何文件要求更高，打包就会失败。
 - 如果启动时报 `The SUID sandbox helper binary was found, but is not configured correctly`（Ubuntu 24.04 起默认限制非特权 user namespace），用 `npm run dev -- --no-sandbox`。AppImage 会自己检测，只在沙箱不可用时关闭它。
 - 从桌面图标启动时，只能找到登录会话 `PATH` 里的 CLI。只在 `.bashrc` 里加的路径（例如 nvm）不算，可以在「Agents」里填绝对路径。
 
@@ -181,7 +182,8 @@ Data lives in `%APPDATA%\Switchboard\` (Linux: `~/.config/Switchboard/`).
 
 On Linux:
 
-- `npm install` compiles node-pty, which takes `python3`, `make` and `g++`. The result depends on the glibc of the build machine; build on an older distribution to support older ones.
+- `npm install` compiles node-pty, which takes `python3`, `make` and `g++`.
+- The AppImage needs glibc 2.35 or later (Ubuntu 22.04 on), whatever the build machine runs: `dist:linux` downloads a fixed version of [Zig](https://ziglang.org) (about 55 MB, SHA-256 checked, cached in `node_modules/.cache`) and compiles node-pty again with it for an old glibc. Packaging fails if any file in the app asks for more.
 - If startup fails with `The SUID sandbox helper binary was found, but is not configured correctly` (Ubuntu restricts unprivileged user namespaces since 24.04), use `npm run dev -- --no-sandbox`. The AppImage checks this itself and turns the sandbox off only where it cannot work.
 - Started from a desktop icon, the app only finds CLIs on the login session's `PATH`. Folders added in `.bashrc` alone (nvm, for one) do not count; enter an absolute path under "Agents" instead.
 
