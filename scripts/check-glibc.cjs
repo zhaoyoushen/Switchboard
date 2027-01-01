@@ -1,4 +1,5 @@
-// Fails the Linux package when a program or library in it needs a newer system than Ubuntu 22.04.
+// Fails the Linux package when a program or library in it needs a newer system than Ubuntu 22.04, or when
+// node-pty was packaged without the correction in pty-patch.mjs.
 // electron-builder runs this on the unpacked app (afterPack); `node scripts/check-glibc.cjs <folder>`
 // lists what every file needs.
 const fs = require('node:fs');
@@ -83,13 +84,33 @@ function inspect(folder) {
 
 const describe = ({ file, needs }) => `${file}: ${Object.entries(needs).map((need) => need.join(' ').trim()).join(', ') || 'nothing'}`;
 
+/** Is the descriptor `fd` of this process closed in the programs it starts? */
+function closesOnExec(fd) {
+  const flags = /^flags:\s*([0-7]+)$/m.exec(fs.readFileSync(`/proc/self/fdinfo/${fd}`, 'utf8'));
+  return (parseInt(flags[1], 8) & 0o2000000) !== 0; // O_CLOEXEC
+}
+
+/** Opens a terminal with the packaged node-pty. Do later agents stay clear of it? */
+exports.terminalsArePrivate = function terminalsArePrivate(ptyNode) {
+  const native = require(path.resolve(ptyNode));
+  const { fd } = native.fork('/bin/true', [], ['PATH=/bin'], '/', 80, 24, -1, -1, true, '', () => {});
+  try {
+    return closesOnExec(fd);
+  } finally {
+    fs.closeSync(fd);
+  }
+};
+
+exports.closesOnExec = closesOnExec;
 exports.inspect = inspect;
 exports.afterPack = async function afterPack({ electronPlatformName, appOutDir }) {
   if (electronPlatformName !== 'linux') return;
   const report = inspect(appOutDir);
-  if (!report.some(({ file }) => file.endsWith('pty.node'))) throw new Error('pty.node is missing from the package');
+  const pty = report.find(({ file }) => file.endsWith('pty.node'));
+  if (!pty) throw new Error('pty.node is missing from the package');
   const offenders = report.filter(({ tooNew }) => tooNew.length);
   if (offenders.length) throw new Error(`needs a newer system than Ubuntu 22.04:\n${offenders.map(describe).join('\n')}`);
+  if (!exports.terminalsArePrivate(path.join(appOutDir, pty.file))) throw new Error('pty.node lacks the correction in scripts/pty-patch.mjs: agents would inherit each other\'s terminals');
   console.log(`  • runs on Ubuntu 22.04 as far as library versions go (${report.length} native files checked)`);
 };
 

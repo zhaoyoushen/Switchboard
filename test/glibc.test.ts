@@ -3,7 +3,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { afterPack, inspect } from '../scripts/check-glibc.cjs';
+import check, { afterPack, closesOnExec, inspect } from '../scripts/check-glibc.cjs';
+import { patched, VERSION } from '../scripts/pty-patch.mjs';
 
 /** The least of an ELF file that names one symbol version: header, two sections (strings, versions needed). */
 function elf(version: string) {
@@ -32,6 +33,8 @@ test('the Linux package is refused when a file needs a newer glibc than Ubuntu 2
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'swb-elf-'));
   t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
   t.mock.method(console, 'log', () => {});
+  let corrected = true;
+  t.mock.method(check, 'terminalsArePrivate', () => corrected);
   const pack = (electronPlatformName: string) => afterPack({ electronPlatformName, appOutDir: folder });
   fs.writeFileSync(path.join(folder, 'notes.txt'), 'GLIBC_2.99');
 
@@ -43,5 +46,26 @@ test('the Linux package is refused when a file needs a newer glibc than Ubuntu 2
   await assert.rejects(pack('linux'), /other\.so: GLIBC 2\.100/);
   fs.writeFileSync(path.join(folder, 'other.so'), elf('GLIBC_ABI_DT_RELR'));
   await assert.rejects(pack('linux'), /other\.so: GLIBC_ABI_DT_RELR/);
+  fs.rmSync(path.join(folder, 'other.so'));
+  corrected = false;
+  await assert.rejects(pack('linux'), /pty-patch\.mjs/);
   await pack('win32'); // none of Windows' business
+});
+
+test('D18: node-pty is corrected once, and only the version this was written for', () => {
+  const source = fs.readFileSync('node_modules/node-pty/src/unix/pty.cc', 'utf8');
+  const { version } = JSON.parse(fs.readFileSync('node_modules/node-pty/package.json', 'utf8'));
+  const result = patched(source, version);
+  assert.match(result, /forkpty\(&master[^\n]*\n  if \(pid > 0\) fcntl\(master, F_SETFD, FD_CLOEXEC\);/);
+  assert.equal(patched(result, version), result);
+  assert.throws(() => patched(source, '1.2.0'), /node-pty is 1\.2\.0/);
+  assert.throws(() => patched(source.replace('forkpty(&master', 'forkpty( &master'), VERSION), /does not fit/);
+});
+
+test('D18: what later programs inherit is told apart', (t) => {
+  for (const [flags, expected] of [['02100002', true], ['0100002', false]] as const) {
+    const reading = t.mock.method(fs, 'readFileSync', () => `pos:\t0\nflags:\t${flags}\nmnt_id:\t15\n`);
+    assert.equal(closesOnExec(5), expected);
+    reading.mock.restore();
+  }
 });

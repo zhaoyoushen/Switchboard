@@ -7,7 +7,7 @@ files:
   - dist/**
   - "!dist/**/*.map"
   - package.json
-afterPack: ./scripts/check-glibc.cjs    # Linux only: refuses files that need a newer glibc than Ubuntu 22.04
+afterPack: ./scripts/check-glibc.cjs    # Linux only: refuses files that need a newer glibc than Ubuntu 22.04, and an uncorrected node-pty
 asarUnpack:
   - node_modules/node-pty/**
 win:
