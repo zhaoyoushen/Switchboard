@@ -15,6 +15,7 @@ permissions:
 jobs:
   build-windows:
     runs-on: windows-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
@@ -45,6 +46,7 @@ jobs:
     # The oldest system the package is meant for. What it is built for is settled by scripts/pty-linux.mjs,
     # as on any other machine, and checked while packaging.
     runs-on: ubuntu-22.04
+    timeout-minutes: 30
     permissions:
       contents: read
     steps:
