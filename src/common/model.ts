@@ -84,6 +84,9 @@ export const CUSTOM_AGENT_TEMPLATE: Omit<AgentSpec, 'id' | 'label' | 'exe'> = {
   stock: false,
 };
 
+/** The shortest silence that may count as the end of a turn. */
+export const MIN_SETTLE_MS = 500;
+
 // ── Preferences ─────────────────────────────────────────────────────────────
 
 /** rows: one scrolling column · matrix: fixed columns × rows per screen · fit: sized to the session count */

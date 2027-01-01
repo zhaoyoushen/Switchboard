@@ -1,6 +1,9 @@
-import { CUSTOM_AGENT_TEMPLATE, type AgentSpec } from '../common/model';
+import { CUSTOM_AGENT_TEMPLATE, MIN_SETTLE_MS, type AgentSpec } from '../common/model';
 import { agentOf, backend, noteText, refreshAgents, state, t } from './app';
 import { byId, make } from './dom';
+
+/** Hooks report the state exactly; only the other detectors use the pattern and the timeout. */
+const guesses = (spec: AgentSpec) => spec.detector !== 'hooks';
 
 /** List on the left, editor on the right, for the agents sessions can be started with. */
 export class AgentsDialog {
@@ -66,7 +69,7 @@ export class AgentsDialog {
     inputs.label.disabled = inputs.tag.disabled = draft.stock;
 
     const saved = agentOf(draft.id);
-    byId('agent-guessing').hidden = draft.detector === 'hooks'; // hooks need no pattern or timeout
+    byId('agent-guessing').hidden = !guesses(draft);
     byId('agent-remove').hidden = draft.stock || !saved;
     byId('agent-restore').hidden = !draft.stock;
     this.problem.textContent = '';
@@ -104,16 +107,19 @@ export class AgentsDialog {
     if (!draft) return;
     const { inputs } = this;
     const exe = inputs.exe.value.trim();
+    if (!exe) return this.refuse(inputs.exe, t('agents.needExe'));
 
-    try {
-      if (inputs.pattern.value) new RegExp(inputs.pattern.value, 'i');
-    } catch (err: any) {
-      this.problem.textContent = t('agents.badPattern', { why: err.message });
-      return;
-    }
-    if (!exe) {
-      this.problem.textContent = t('agents.needExe');
-      return;
+    // Fields that do not apply are out of sight: leave their values as they are, and do not check them.
+    let { promptPattern, settleMs } = draft;
+    if (guesses(draft)) {
+      promptPattern = inputs.pattern.value;
+      try {
+        new RegExp(promptPattern, 'i');
+      } catch (err: any) {
+        return this.refuse(inputs.pattern, t('agents.badPattern', { why: err.message }));
+      }
+      settleMs = Number(inputs.settle.value); // 0 when empty or not a number
+      if (!(settleMs >= MIN_SETTLE_MS)) return this.refuse(inputs.settle, t('agents.badSettle', { min: MIN_SETTLE_MS }));
     }
 
     const spec: AgentSpec = {
@@ -122,14 +128,20 @@ export class AgentsDialog {
       tag: inputs.tag.value.trim(),
       exe,
       baseArgs: inputs.args.value.trim(),
-      promptPattern: inputs.pattern.value,
-      settleMs: Number(inputs.settle.value) || CUSTOM_AGENT_TEMPLATE.settleMs,
+      promptPattern,
+      settleMs,
     };
     const idsBefore = new Set(state.agents.map((agent) => agent.id));
     state.agents = await backend.call('agent.save', spec);
     // a new agent receives its id from the main process: it is the one that was not there before
     this.edit(spec.id ? agentOf(spec.id) : state.agents.find((agent) => !idsBefore.has(agent.id)));
     this.changed();
+  }
+
+  /** Nothing is saved: say what is wrong with `input` and put the cursor there. */
+  private refuse(input: HTMLInputElement, why: string) {
+    this.problem.textContent = why;
+    input.focus();
   }
 
   private async remove() {
