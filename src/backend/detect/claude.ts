@@ -5,6 +5,13 @@ import { Tracker } from './tracker';
 
 const PROMPT_PREVIEW = 120;
 
+// Interrupting Claude, or turning down a permission with Esc, produces no hook event at all. Its terminal
+// output does tell: the title goes back to the resting glyph, or the transcript says "Interrupted".
+// It is looked at only right after such a key, so nothing else is ever guessed from the output.
+const INTERRUPT_KEY = /^(\x1b|\x03)$/;
+const INTERRUPTED = /\x1b\][02];✳|Interrupted/;
+const INTERRUPT_WINDOW_MS = 3000;
+
 /**
  * Claude Code reports its own state through HTTP hooks, so nothing has to be guessed:
  * each hook event maps onto a phase.
@@ -12,6 +19,9 @@ const PROMPT_PREVIEW = 120;
 export class ClaudeTracker extends Tracker {
   /** The prompt of the turn in progress; shown again once a question or approval is out of the way. */
   private prompt: Note | null = null;
+  /** Output since an interrupt key was pressed; null when none was, or it was too long ago. */
+  private aftermath: string | null = null;
+  private interruptedAt = 0;
 
   private readonly reactions: Record<string, (event: any) => void> = {
     SessionStart: () => {
@@ -46,13 +56,18 @@ export class ClaudeTracker extends Tracker {
       const message = String(event.message ?? '');
       const phase = this.port.view.phase;
       if (type === 'idle_prompt' || /waiting for your input/i.test(message)) {
-        // Interrupting with Esc produces no Stop event; the idle prompt is what ends the turn then.
+        // No Stop is sent when a turn ends on an API error: a minute later, this is what ends it.
         if (phase === 'working') this.port.report('finished');
       } else if (type === 'permission_prompt' || type === 'elicitation_dialog' || /permission|needs your/i.test(message)) {
         // PermissionRequest usually got here first with a more precise note: keep that one.
         const fresh = phase !== 'blocked' && message !== '';
         this.port.report('blocked', fresh ? { kind: 'plain', text: message } : undefined, true);
       }
+    },
+
+    // A tool that was approved and then failed: Claude carries on, unless the user cut it short.
+    PostToolUseFailure: (event) => {
+      this.port.report(event.is_interrupt === true ? 'finished' : 'working', this.noteAfterBlock());
     },
 
     Stop: () => {
@@ -78,6 +93,22 @@ export class ClaudeTracker extends Tracker {
     this.port.memo.transcript = '';
     this.port.view.resumeToken = crypto.randomUUID();
     this.port.save();
+  }
+
+  typed(data: string) {
+    if (!INTERRUPT_KEY.test(data) || !this.engaged()) return;
+    this.aftermath = '';
+    this.interruptedAt = Date.now();
+  }
+
+  output(chunk: string) {
+    if (this.aftermath === null) return;
+    this.aftermath += chunk;
+    if (Date.now() - this.interruptedAt > INTERRUPT_WINDOW_MS) this.aftermath = null;
+    else if (INTERRUPTED.test(this.aftermath)) {
+      this.aftermath = null;
+      if (this.engaged()) this.port.report('finished', this.noteAfterBlock());
+    }
   }
 
   hookEvent(event: any) {
