@@ -142,6 +142,10 @@ export const en: Wording = {
     permission: 'Needs permission: {tool}',
     bell: 'Terminal bell — it may be waiting for input',
     pickConversation: 'Not sure which Codex conversation was open here. Pick it in the terminal, or press Esc to start a new one',
+    pickUpgrade:
+      'Not sure which Codex conversation was open here. Pick it in the terminal, or press Esc to start a new one. With Codex {version} or later you pick it once, and from then on it is resumed by itself',
+    pickOther: 'The last conversation is already open in "{name}". Pick another one in the terminal, or press Esc to start a new one',
+    sharedConversation: '"{name}" has this conversation open as well. Continue it in only one of the two',
   },
 
   setup: {

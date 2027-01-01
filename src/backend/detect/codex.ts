@@ -1,5 +1,6 @@
 import { keyed, type Note } from '../../common/locale';
 import { codexThreadIn } from '../../common/model';
+import { runCli } from '../extensions/cli';
 import type { TermSignal } from '../terminal/escape';
 import { ActivityTracker } from './activity';
 import { recordedThread } from './codexRollout';
@@ -12,8 +13,19 @@ import { recordedThread } from './codexRollout';
  *    quoting when the command line goes through cmd.exe.
  */
 const SETTINGS = ['-c', 'tui.notification_condition=always', '-c', "tui.terminal_title=['activity','thread-title','project-name','thread-id']"];
+/** The first version that puts the id in the title (0.130.0 does not). */
+const NAMES_THREAD_SINCE = '0.131.0';
+
 /** Keys that answer an approval. */
 const ANSWER_KEY = /^[\r\x1byapdnc1-9]$/i;
+
+/** The version of a Codex program, '' when it cannot be told. */
+async function versionOf(exe: string): Promise<string> {
+  const { out } = await runCli(exe, ['--version'], { timeoutMs: 10_000 });
+  return /\d+\.\d+\.\d+/.exec(out)?.[0] ?? '';
+}
+
+const isOlder = (version: string, than: string) => version !== '' && version.localeCompare(than, 'en', { numeric: true }) < 0;
 
 /**
  * Codex names the conversation it shows in the terminal title, at the start and whenever another one is opened.
@@ -29,6 +41,8 @@ const ANSWER_KEY = /^[\r\x1byapdnc1-9]$/i;
 export class CodexTracker extends ActivityTracker {
   /** Codex's list of conversations is on the screen. */
   private choosing = false;
+  /** The user has been told that another session has this conversation open as well, and has not reacted yet. */
+  private sharing = false;
   /** The latest notification; the state it belongs to follows right after it. */
   private said = '';
 
@@ -38,7 +52,7 @@ export class CodexTracker extends ActivityTracker {
 
   launchArgs(resume: boolean) {
     if (!resume) this.resumeRejected();
-    const id = resume ? this.recordedHere() : null;
+    const id = resume && !this.holder() ? this.recordedHere() : null;
     this.choosing = resume && !id;
     return [...SETTINGS, ...(resume ? ['resume'] : []), ...(id ? [id] : [])];
   }
@@ -51,7 +65,7 @@ export class CodexTracker extends ActivityTracker {
 
   started() {
     super.started();
-    if (this.choosing) this.port.report('blocked', keyed('note.pickConversation'));
+    if (this.choosing) this.askWhich();
   }
 
   typed(data: string) {
@@ -88,12 +102,13 @@ export class CodexTracker extends ActivityTracker {
     if (state === 'working') {
       this.use();
       this.said = '';
+      this.sharing = false;
       this.port.report('working', null);
     } else if (state === 'blocked') {
       if (phase !== 'blocked' || note) this.port.report('blocked', note);
     } else if (state === 'done' || state === 'idle') {
       if (this.choosing) this.chosen();
-      else if (phase === 'working' || phase === 'blocked') this.port.report('finished', note);
+      else if (!this.sharing && (phase === 'working' || phase === 'blocked')) this.port.report('finished', note);
       this.learnId();
     }
   }
@@ -105,6 +120,17 @@ export class CodexTracker extends ActivityTracker {
   }
 
   // ── Which conversation it is ──
+
+  private askWhich() {
+    const holder = this.holder();
+    if (holder !== null) return this.port.report('blocked', keyed('note.pickOther', { name: holder }));
+    this.port.report('blocked', keyed('note.pickConversation'));
+    void versionOf(this.port.spec.exe).then((version) => {
+      if (this.choosing && isOlder(version, NAMES_THREAD_SINCE)) {
+        this.port.report('blocked', keyed('note.pickUpgrade', { version: NAMES_THREAD_SINCE }));
+      }
+    });
+  }
 
   private chosen() {
     this.choosing = false;
@@ -121,12 +147,24 @@ export class CodexTracker extends ActivityTracker {
     memo.used = record ? '1' : '';
     view.resumeToken = record?.here ? record.id : '';
     this.port.save();
+
+    // Depending on the version, Codex turns the second one away or lets both write to the same conversation.
+    const holder = this.holder();
+    if (holder !== null) this.port.report('blocked', keyed('note.sharedConversation', { name: holder }));
+    else if (this.sharing) this.port.report('idle', null);
+    this.sharing = holder !== null;
   }
 
   private use() {
     if (this.port.memo.used === '1') return;
     this.port.memo.used = '1';
     this.port.save();
+  }
+
+  /** The name of another running session with the same conversation. */
+  private holder(): string | null {
+    const { thread } = this.port.memo;
+    return thread ? this.port.holderOf(thread) : null;
   }
 
   private recordedHere(): string | null {

@@ -145,6 +145,23 @@ test('a session of an earlier version is not attached by guesswork: the user pic
   assert.deepEqual(old.start(true), ['resume', B]);
 });
 
+test('a conversation that another session has open is not attached again without a word', (t) => {
+  const { record, session } = codexes(t);
+  record(A);
+  session('one', { memo: { thread: cut(A), used: '1' }, resumeToken: A });
+  const two = session('two', { memo: { thread: cut(A), used: '1' }, resumeToken: A });
+  assert.deepEqual(two.start(true), ['resume']);
+  assert.deepEqual([two.view.phase, two.note(), (two.view.note as any).vars.name], ['blocked', 'note.pickOther', 'one']);
+
+  const three = session('three');
+  three.start(false);
+  three.says(title(A)); // picked inside Codex
+  three.says(state('idle'));
+  assert.deepEqual([three.view.phase, three.note()], ['blocked', 'note.sharedConversation']);
+  three.says(title(B));
+  assert.equal(three.view.phase, 'idle', 'settled by going elsewhere');
+});
+
 test('D3: an approval is seen and left again, though Codex keeps drawing', (t) => {
   const { session } = codexes(t);
   const one = session('one');

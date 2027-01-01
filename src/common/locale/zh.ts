@@ -142,6 +142,9 @@ export const zh = {
     permission: '需要授权：{tool}',
     bell: '终端响铃，可能在等你输入',
     pickConversation: '无法确定上次的 Codex 对话，请在终端里选择，或按 Esc 新开',
+    pickUpgrade: '无法确定上次的 Codex 对话，请在终端里选择，或按 Esc 新开。升级到 Codex {version} 或更高版本后，选择一次，以后就能自动接回',
+    pickOther: '上次的对话已在会话「{name}」中打开，请在终端里选择别的对话，或按 Esc 新开',
+    sharedConversation: '会话「{name}」也打开了这段对话，请只在其中一边继续',
   },
 
   setup: {
