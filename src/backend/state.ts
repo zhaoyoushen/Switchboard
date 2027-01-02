@@ -27,7 +27,9 @@ export interface StateTrouble {
   source: string | null;
   /** Earlier copies that were needed and cannot be read: where each of them is now. Their sessions are not in the list. */
   unread: string[];
-  /** Such copies that can be read again: their sessions are back. The files are still there. */
+  /** Earlier copies that were needed and can be opened, but are damaged or from a newer version: where each of them is now. */
+  unusable: string[];
+  /** Copies that could not be read for a while and can be now: their sessions are back. The files are still there. */
   recovered: string[];
   /** off: nothing is written in this run, to protect the file · failing: writing was tried and did not work */
   saving: 'on' | 'off' | 'failing';
@@ -36,14 +38,20 @@ export interface StateTrouble {
 const SCHEMA = 2;
 const FILE_NAME = 'switchboard.json';
 const WRITE_DELAY_MS = 250;
-/** In the names of copies whose sessions are still to be added, and of those where that is done. */
+/** In the names of copies: still to be read · sessions added to the list · content of no use. */
 const WAITING = '.bak-waiting-';
 const RESTORED = '.bak-restored-';
+const UNUSABLE = '.bak-unusable-';
 
 interface Disk {
   schema: number;
   prefs: Prefs;
   sessions: SavedSession[];
+  /**
+   * Names of waiting copies that are dealt with, though they may not have been renamed yet. Saved together with the
+   * sessions, so that each copy is added once only. Versions that do not know this field leave it out.
+   */
+  settledCopies?: string[];
 }
 
 function readJson(file: string): any {
@@ -97,15 +105,16 @@ const text = (value: unknown, fallback = '') => (typeof value === 'string' ? val
  * cannot even be read, nothing is written at all: the file may hold more than we know.
  * The copy of the last good start is replaced only by a state that was read successfully.
  *
- * When that copy is needed but cannot be read, it is renamed before anything is written, so that later starts
- * do not replace it. Every start looks for copies renamed that way, and adds the sessions of those that can be read
- * again. A copy that cannot be renamed either is left alone, and nothing is written.
+ * When that copy is needed but of no use, it is renamed before anything is written, so that later starts do not
+ * replace it. When it could not even be read, every start tries it again, and adds its sessions once that works.
+ * A copy that cannot be renamed is left alone, and nothing is written.
  */
 export class Vault {
   private current: Prefs = structuredClone(DEFAULT_PREFS);
   private roster: SavedSession[] = [];
   private timer: NodeJS.Timeout | null = null;
   private sealed = false;
+  private settledCopies: string[] = [];
   private readonly file: string;
   /** Set when the state file was of no use, or gone: the user should be told. */
   readonly trouble: StateTrouble | null = null;
@@ -119,6 +128,8 @@ export class Vault {
     const found = readDisk(this.file);
     const earlier = found.disk ? found : readDisk(backup);
     if (earlier.disk) this.adopt(earlier.disk.prefs, earlier.disk.sessions);
+    const { settledCopies } = earlier.disk ?? {};
+    if (Array.isArray(settledCopies)) this.settledCopies = settledCopies.filter((name) => typeof name === 'string');
     if (found.disk) {
       attempt('back up the state', () => {
         // in two steps: on a full disk, copying would leave half a file where a good one was
@@ -128,21 +139,33 @@ export class Vault {
     }
 
     const unread: string[] = [];
+    const unusable: string[] = [];
     const recovered: string[] = [];
+    const settled: [copy: string, kind: string][] = [];
+    const before = this.settledCopies.length;
     for (const copy of this.waitingCopies()) {
-      const { disk } = readDisk(copy);
-      if (disk) this.merge(disk);
-      (disk ? recovered : unread).push(copy);
+      const read = readDisk(copy);
+      const done = this.settledCopies.includes(path.basename(copy));
+      if (!read.disk && read.why !== 'unusable') {
+        if (!done && read.why === 'unreadable') unread.push(copy);
+        continue;
+      }
+      settled.push([copy, read.disk ? RESTORED : UNUSABLE]);
+      if (done) continue; // only the new name is missing
+      if (read.disk) this.merge(read.disk, recovered.length === 0);
+      (read.disk ? recovered : unusable).push(copy);
+      this.settledCopies.push(path.basename(copy));
     }
 
     let keptAs: string | null = null;
     if (!found.disk) {
       let exposed = false;
-      if (!earlier.disk && earlier.why === 'unreadable') {
+      if (!earlier.disk && earlier.why !== 'missing') {
+        const closed = earlier.why === 'unreadable';
         // an unreadable state file keeps this run from writing, so that the copy is safe where it is
-        const moved = found.why === 'unreadable' ? null : this.moveAside(backup);
+        const moved = found.why === 'unreadable' ? null : this.moveAside(backup, closed ? WAITING : UNUSABLE, Date.now());
         exposed = !moved;
-        unread.push(moved ?? backup);
+        (closed ? unread : unusable).push(moved ?? backup);
       }
       if (found.why === 'unusable' && !exposed) keptAs = this.keepAside();
       this.sealed = exposed || (found.why !== 'missing' && !keptAs);
@@ -159,20 +182,17 @@ export class Vault {
     }
 
     const why = found.disk ? 'none' : found.why;
-    const told = (!found.disk && (found.why !== 'missing' || !!earlier.disk)) || unread.length > 0 || recovered.length > 0;
+    const told = (!found.disk && (found.why !== 'missing' || !!earlier.disk)) || unread.length + unusable.length + recovered.length > 0;
     // at once: the next start must find this, not the unusable file again
-    const saved = !((told && !found.disk) || source || recovered.length) || attempt('save', () => this.writeNow());
-    if (!told) return;
-    if (saved && !this.sealed) {
-      // the sessions are in the state file now; adding them again would bring back those deleted from here on
-      for (const [n, copy] of recovered.entries()) {
-        const done = copy.replace(WAITING, RESTORED);
-        if (!attempt('rename a restored copy', () => fs.renameSync(copy, done))) continue;
-        recovered[n] = done;
-        if (source === copy) source = done;
-      }
+    const saved = !((told && !found.disk) || source || this.settledCopies.length > before) || attempt('save', () => this.writeNow());
+    for (const [copy, kind] of saved && !this.sealed ? settled : []) {
+      const moved = this.moveAside(copy, kind, Number(copy.slice(copy.lastIndexOf('-') + 1)) || Date.now());
+      if (!moved) continue;
+      this.settledCopies = this.settledCopies.filter((name) => name !== path.basename(copy));
+      for (const list of [recovered, unusable]) if (list.includes(copy)) list[list.indexOf(copy)] = moved;
+      if (source === copy) source = moved;
     }
-    this.trouble = { file: this.file, why, keptAs, source, unread, recovered, saving: this.sealed ? 'off' : saved ? 'on' : 'failing' };
+    if (told) this.trouble = { file: this.file, why, keptAs, source, unread, unusable, recovered, saving: this.sealed ? 'off' : saved ? 'on' : 'failing' };
   }
 
   get prefs(): Prefs {
@@ -214,6 +234,7 @@ export class Vault {
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
     const disk: Disk = { schema: SCHEMA, prefs: this.current, sessions: this.roster };
+    if (this.settledCopies.length) disk.settledCopies = this.settledCopies;
     const scratch = `${this.file}.part`;
     // flush: otherwise a power cut can leave the new name pointing at an empty file
     fs.writeFileSync(scratch, JSON.stringify(disk, null, 2), { flush: true });
@@ -253,15 +274,14 @@ export class Vault {
   }
 
   /** Renaming works without reading, unlike copying. The new name, or null when that failed too. */
-  private moveAside(backup: string): string | null {
-    let stamp = Date.now();
-    while (fs.existsSync(`${this.file}${WAITING}${stamp}`)) stamp++;
-    const aside = `${this.file}${WAITING}${stamp}`;
-    return attempt('rename the unreadable copy', () => fs.renameSync(backup, aside)) ? aside : null;
+  private moveAside(copy: string, kind: string, stamp: number): string | null {
+    const name = () => `${this.file}${kind}${stamp}`;
+    while (fs.existsSync(name()) || this.settledCopies.includes(path.basename(name()))) stamp++;
+    return attempt('rename an earlier copy', () => fs.renameSync(copy, name())) ? name() : null;
   }
 
   /** Add what an earlier copy has. Where both have a say, what is here now was chosen later and stays. */
-  private merge(copy: Partial<Disk>) {
+  private merge(copy: Partial<Disk>, takeLocale: boolean) {
     const { current: now, roster } = this;
     this.adopt(copy.prefs, copy.sessions);
     const old = this.current;
@@ -271,7 +291,8 @@ export class Vault {
     this.current = {
       ...old,
       ...Object.fromEntries(changed),
-      locale: old.locale || now.locale, // without one, the system's was filled in: not a choice
+      // before the first copy is added it may be the system's, filled in for lack of one: not a choice
+      locale: (takeLocale && old.locale) || now.locale || old.locale,
       userAgents: [...old.userAgents.filter((a) => !now.userAgents.some((b) => b.id === a.id)), ...now.userAgents],
       stockTweaks: { ...old.stockTweaks, ...now.stockTweaks },
       extraProjects: [...new Set([...old.extraProjects, ...now.extraProjects])],

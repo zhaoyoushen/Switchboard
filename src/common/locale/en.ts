@@ -154,6 +154,7 @@ export const en: Wording = {
     empty: 'Your saved sessions and settings could not be loaded',
     unsaved: 'Changes made this time will not be saved',
     unread: 'An earlier copy of your sessions and settings could not be read',
+    unusable: 'An earlier copy of your sessions and settings could not be understood',
     recovered: 'The sessions and settings in an earlier copy are back',
     failing: 'Your sessions and settings cannot be saved right now',
     whyUnusable: 'What happened: the file with your sessions and settings could not be understood. It may be damaged, or written by a newer version of Switchboard.',
@@ -162,9 +163,11 @@ export const en: Wording = {
     whyUnreadable: 'What happened: the file with your sessions and settings could not be opened. Another program may be using it, or you may not have permission to read it.',
     whyStillUnread: 'What happened: when the file with your sessions could not be used, the earlier copy of it could not be read either. It still cannot be read.',
     whyRecovered: 'What happened: an earlier copy that could not be read before can be read again.',
+    whyNowUnusable: 'What happened: an earlier copy that could not be read before can be opened now, but its content could not be understood.',
     effectRestored: 'What this means: sessions you added and settings you changed after that copy was made are missing. The copy used is:\n{source}',
     effectEmpty: 'What this means: there was no earlier copy to use, so the session list is empty and the settings are back to their defaults.',
     effectUnread: 'What this means: the sessions in that copy are missing from the list for now. Sessions in the list now, sessions you add and settings you change are saved as usual.',
+    effectUnusable: 'What this means: the sessions and settings in that copy cannot be brought back automatically. Sessions in the list now, sessions you add and settings you change are saved as usual.',
     effectUnsaved:
       'What this means: you can use Switchboard, but sessions you add and settings you change now will be gone once you quit. This protects the files that are already there. To save again, fix the problem and restart Switchboard.',
     effectFailing:
@@ -172,6 +175,11 @@ export const en: Wording = {
     fromCopy: 'What you see now comes from an earlier copy:\n{source}',
     fromNothing: 'There was no earlier copy to use, so the session list starts out empty.',
     fromUnread: 'The earlier copy could not be read either, so the session list starts out empty.',
+    fromUnusable: 'The earlier copy could not be understood either, so the session list starts out empty.',
+    copyUnusable:
+      'The copy that could not be understood is here, and has not been changed. It may be damaged, or written by a newer version of Switchboard:\n{paths}\nWhat you can do: if you have used a newer version, install it and quit Switchboard, move switchboard.json somewhere else, then rename this copy to switchboard.json.',
+    unusableOnce: 'This copy is kept, and you will not be told again, so please note where it is.',
+    unusableHeld: 'This copy could not be renamed to keep it safe. Another program may be using it. Close that program and restart Switchboard to save again.',
     copyUnread:
       'The copy that could not be read is here, and has not been changed:\n{paths}\nWhat you can do: close any program that may be using it, or give yourself permission to read it, then restart Switchboard. Its sessions are then added back to the list. Do not delete it unless you are sure you no longer need them; once it is moved away or deleted, this message stops.',
     copyBack:

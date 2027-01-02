@@ -68,16 +68,18 @@ export class Shell {
    * Say what became of the saved sessions and settings. The box belongs to no window: with a parent it would
    * be modal, and the sessions could not be used while it is open.
    */
-  tellStateTrouble({ file, why, keptAs, source, unread, recovered, saving }: StateTrouble) {
+  tellStateTrouble({ file, why, keptAs, source, unread, unusable, recovered, saving }: StateTrouble) {
     const { say } = this.services;
     const sound = why === 'none';
+    /** The copy could not be renamed, or need not be. */
+    const inPlace = (copies: string[]) => copies.includes(`${file}.bak`);
     const reason = {
       unreadable: 'state.whyUnreadable',
       missing: 'state.whyMissing',
-      unusable: keptAs || unread.length ? 'state.whyUnusable' : 'state.whyNotKept',
-      none: unread.length ? 'state.whyStillUnread' : 'state.whyRecovered',
+      unusable: keptAs || inPlace([...unread, ...unusable]) ? 'state.whyUnusable' : 'state.whyNotKept',
+      none: unread.length ? 'state.whyStillUnread' : recovered.length ? 'state.whyRecovered' : 'state.whyNowUnusable',
     } as const;
-    const from = sound ? '' : source ? say('state.fromCopy', { source }) : say(unread.length ? 'state.fromUnread' : 'state.fromNothing');
+    const from = sound ? '' : source ? say('state.fromCopy', { source }) : say(unread.length ? 'state.fromUnread' : unusable.length ? 'state.fromUnusable' : 'state.fromNothing');
     const outcome = {
       on: source
         ? [say('state.restored'), say('state.effectRestored', { source })]
@@ -85,7 +87,9 @@ export class Shell {
           ? [say('state.unread'), say('state.effectUnread')]
           : recovered.length
             ? [say('state.recovered'), '']
-            : [say('state.empty'), say('state.effectEmpty')],
+            : sound
+              ? [say('state.unusable'), say('state.effectUnusable')]
+              : [say('state.empty'), say('state.effectEmpty')],
       off: [say('state.unsaved'), `${say('state.effectUnsaved')}\n${from}`],
       failing: [say('state.failing'), `${say('state.effectFailing')}\n${from}`.trim()],
     };
@@ -97,6 +101,8 @@ export class Shell {
       effect,
       back.length ? say('state.copyBack', { paths: back.join('\n') }) : '',
       unread.length ? say('state.copyUnread', { paths: unread.join('\n') }) : '',
+      unusable.length ? say('state.copyUnusable', { paths: unusable.join('\n') }) : '',
+      unusable.length && why !== 'unreadable' ? say(inPlace(unusable) ? 'state.unusableHeld' : 'state.unusableOnce') : '',
       sound ? '' : place,
     ].filter(Boolean);
     dialog
