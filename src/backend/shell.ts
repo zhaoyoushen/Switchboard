@@ -38,8 +38,8 @@ export class Shell {
   private tray: Tray | null = null;
   private leaving = false;
   private asking = false;
-  /** All that was told about the state file in this run, and whether the user has confirmed it. */
-  private readonly told: { trouble: StateTrouble; seen: boolean }[] = [];
+  /** All that was told about the state file in this run, whether the user has confirmed it, and whether it is over. */
+  private readonly told: { trouble: StateTrouble; seen: boolean; over?: boolean }[] = [];
 
   constructor(private readonly services: ShellServices) {}
 
@@ -72,11 +72,22 @@ export class Shell {
 
   /**
    * Say what became of the saved sessions and settings. The page shows it: a message box would either be modal, and
-   * keep the user from the sessions, or could end up behind the window. The same is said once in a run.
+   * keep the user from the sessions, or could end up behind the window. The same is said once in a run,
+   * unless it was over in between.
    */
   tellStateTrouble(trouble: StateTrouble) {
-    if (this.told.some((earlier) => isDeepStrictEqual(earlier.trouble, trouble))) return;
+    if (this.told.some((earlier) => !earlier.over && isDeepStrictEqual(earlier.trouble, trouble))) return;
     this.told.push({ trouble, seen: false });
+    this.push('notice.changed', this.notices());
+  }
+
+  /** Changes get into the state file again: take back that they do not, and keep what else there was to say. */
+  savingWorks() {
+    for (const entry of this.told) {
+      if (entry.trouble.saving !== 'failing') continue;
+      if (entry.trouble.why === 'unwritable') entry.over = entry.seen = true;
+      else entry.trouble = { ...entry.trouble, saving: 'on' };
+    }
     this.push('notice.changed', this.notices());
   }
 
@@ -120,7 +131,9 @@ export class Shell {
     };
     const [message, effect] = outcome[saving];
     const back = recovered.filter((copy) => copy !== source);
-    const kept = inPlace(unusable) ? 'state.unusableHeld' : saving === 'on' ? 'state.unusableOnce' : 'state.unusableKept';
+    // when saving worked only later on, the next start gives them their new names
+    const named = !unusable.some((copy) => copy.startsWith(`${file}.bak-waiting-`));
+    const kept = inPlace(unusable) ? 'state.unusableHeld' : saving === 'on' && named ? 'state.unusableOnce' : 'state.unusableKept';
     const place = keptAs ? say('state.keptAs', { path: keptAs }) : say(why === 'missing' ? 'state.gone' : 'state.untouched', { path: file });
     const detail = [
       say(reason[why]),

@@ -92,6 +92,36 @@ test('D24: notices wait for the user, follow the language, and are not repeated 
   assert.deepEqual(pushed.map((notices) => notices.length), [1, 2, 1, 0, 0]);
 });
 
+test('a failure to save is taken back once saving works, and the next one is told again', () => {
+  const shell = new Shell({ locale: () => 'en', say: (key, vars) => translate('en', key, vars), alertsOn: () => false, sessions: () => [] });
+  const failing = (): StateTrouble => ({ file, why: 'unwritable', keptAs: null, source: null, saving: 'failing', ...none });
+  const messages = () => shell.notices().map(({ message }) => message);
+  for (const confirmed of [true, false, true]) {
+    shell.tellStateTrouble(failing());
+    shell.tellStateTrouble(failing());
+    assert.equal(messages().length, 1);
+    if (confirmed) shell.dismissNotice(shell.notices()[0].id);
+    shell.tellStateTrouble(failing());
+    assert.equal(messages().length, confirmed ? 0 : 1);
+    shell.savingWorks();
+    assert.deepEqual(messages(), []);
+  }
+
+  // of a start, there is more to say than that
+  const start: StateTrouble = { file, why: 'unusable', keptAs, source, saving: 'failing', unread: [], unusable: [`${file}.bak-waiting-17`], recovered: [waiting] };
+  shell.tellStateTrouble(start);
+  const [{ id }] = shell.notices();
+  shell.savingWorks();
+  const [now] = shell.notices();
+  assert.equal(now.id, id);
+  assert.match(now.message, /were restored/);
+  assert.doesNotMatch(now.detail, /failed|cannot be saved|Do not delete/);
+  for (const part of [keptAs, source, waiting, 'It may be renamed later']) assert.ok(now.detail.includes(part), part);
+  shell.dismissNotice(id);
+  shell.savingWorks();
+  assert.deepEqual(messages(), [], 'what the user has confirmed does not come back');
+});
+
 // Every mix of what can have happened to the state file and to earlier copies, with each way of saving.
 const mixes: Omit<StateTrouble, 'saving'>[] = [];
 const recoveredMixes = [[], [restored], [restored, waiting]];

@@ -47,6 +47,8 @@ const FILE_NAME = 'switchboard.json';
 const WRITE_DELAY_MS = 250;
 /** How soon writing is tried again after it failed. */
 const RETRY_MS = 15_000;
+/** When writing came back twice in this time and fails once more, the user is told only if the next try fails as well. */
+const CALM_MS = 60_000;
 /** In the names of copies: still to be read · sessions added to the list · content of no use. */
 const WAITING = '.bak-waiting-';
 const RESTORED = '.bak-restored-';
@@ -140,7 +142,11 @@ export class Vault {
   readonly trouble: StateTrouble | null = null;
   /** The latest attempt to write failed. The user is told once, and again only after it has worked in between. */
   private failing = false;
+  private failureTold = false;
+  /** When writing worked again after it had failed: the time before last, and the last one. */
+  private workedAgain = [-Infinity, -Infinity];
   private onFailing: ((trouble: StateTrouble) => void) | null = null;
+  private onWorking: (() => void) | null = null;
 
   /** @param olderFiles state files of earlier versions, tried in order when no current file exists */
   constructor(folder: string, olderFiles: string[] = []) {
@@ -233,10 +239,16 @@ export class Vault {
     this.touch();
   }
 
-  /** `listener` is called when changes stop getting into the file. What `trouble` says already is not repeated. */
-  watchSaving(listener: (trouble: StateTrouble) => void) {
-    this.onFailing = listener;
-    if (this.failing && this.trouble?.saving !== 'failing') this.tellFailing();
+  /**
+   * `onFailing` is called when changes stop getting into the file, `onWorking` when they do again. What `trouble`
+   * says already is not repeated.
+   */
+  watchSaving(onFailing: (trouble: StateTrouble) => void, onWorking?: () => void) {
+    this.onFailing = onFailing;
+    this.onWorking = onWorking ?? null;
+    const known = this.trouble?.saving === 'failing';
+    if (this.failing && !known) this.tellFailing();
+    if (!this.failing && known) this.onWorking?.();
   }
 
   get prefs(): Prefs {
@@ -309,14 +321,22 @@ export class Vault {
   /** Write, and keep trying when that fails. */
   private save(): boolean {
     const worked = attempt('save', () => this.writeNow());
-    const news = !worked && !this.failing;
+    const before = this.failing;
     this.failing = !worked;
-    if (!worked) this.touch(RETRY_MS);
-    if (news) this.tellFailing();
-    return worked;
+    if (worked) {
+      this.failureTold = false;
+      if (!before) return true;
+      this.workedAgain = [this.workedAgain[1], Date.now()];
+      this.onWorking?.();
+      return true;
+    }
+    this.touch(RETRY_MS);
+    if (!this.failureTold && (before || Date.now() - this.workedAgain[0] >= CALM_MS)) this.tellFailing();
+    return false;
   }
 
   private tellFailing() {
+    this.failureTold = true;
     this.onFailing?.({ file: this.file, why: 'unwritable', keptAs: null, source: null, unread: [], unusable: [], recovered: [], saving: 'failing' });
   }
 

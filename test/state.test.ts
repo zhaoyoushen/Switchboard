@@ -620,6 +620,53 @@ test('D4: when changes stop getting into the file the user is told once, and sav
   vault.close();
 });
 
+test('D4: that saving works again is told, and failures that come and go are told only when they last', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_000_000 });
+  const { dir } = folder(t);
+  stored(dir);
+  const vault = new Vault(dir);
+  const told: string[] = [];
+  vault.watchSaving(() => told.push('failing'), () => told.push('working'));
+  let broken = false;
+  failing(t, 'writeFileSync', 'EACCES', () => broken);
+  const change = (fails: boolean, ms: number) => {
+    broken = fails;
+    vault.patchPrefs({ termFontPx: vault.prefs.termFontPx + 1 });
+    t.mock.timers.tick(ms);
+    return told.splice(0);
+  };
+  assert.deepEqual(change(false, 1000), [], 'nothing to take back');
+  assert.deepEqual(change(true, 1000), ['failing']);
+  assert.deepEqual(change(true, 60_000), []);
+  assert.deepEqual(change(false, 16_000), ['working']);
+  assert.deepEqual(change(true, 1000), ['failing'], 'a new one is told at once');
+  assert.deepEqual(change(false, 16_000), ['working']);
+  for (let n = 0; n < 3; n++) {
+    assert.deepEqual(change(true, 1000), [], 'now and then');
+    assert.deepEqual(change(false, 16_000), ['working']);
+  }
+  assert.deepEqual([...change(true, 1000), ...change(true, 15_000), ...change(true, 60_000)], ['failing'], 'it lasts');
+  assert.deepEqual(change(false, 16_000), ['working']);
+  assert.deepEqual(change(false, 60_000), []);
+  assert.deepEqual(change(true, 1000), ['failing'], 'long after');
+  vault.close();
+});
+
+test('D4: a start that could not save and can before anybody listens takes that back', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { dir, file } = folder(t);
+  fs.writeFileSync(file, '{bad');
+  const full = failing(t, 'writeFileSync', 'ENOSPC', () => true);
+  const vault = new Vault(dir);
+  assert.equal(vault.trouble?.saving, 'failing');
+  full.mock.restore();
+  t.mock.timers.tick(15_000);
+  const told: string[] = [];
+  vault.watchSaving(() => told.push('failing'), () => told.push('working'));
+  assert.deepEqual(told, ['working']);
+  vault.close();
+});
+
 test('D4: a failure that was told at the start is not told again; one before anybody listened is', (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const { dir, file } = folder(t);

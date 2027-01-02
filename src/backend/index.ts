@@ -127,7 +127,7 @@ async function main() {
   hub.reopenSaved();
   shell.refreshSummary();
   if (vault.trouble) shell.tellStateTrouble(vault.trouble);
-  vault.watchSaving((trouble) => shell.tellStateTrouble(trouble));
+  vault.watchSaving((trouble) => shell.tellStateTrouble(trouble), () => shell.savingWorks());
 }
 
 main().catch((err) => {
