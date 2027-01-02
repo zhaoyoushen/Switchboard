@@ -389,6 +389,7 @@ for (const [state, spoil] of Object.entries(breakages)) {
             assert.equal(fs.readFileSync(unusable[0], 'utf8'), original);
             if (!kept) assert.deepEqual(asideFiles(), []);
           }
+          vault.told(); // the page has shown it
           vault.putSession({ ...session, id: `new${added.length}` });
           vault.close();
           if (kept) added.push(`new${added.length}`);
@@ -455,6 +456,7 @@ for (const content of ['damaged', 'newer'] as const) {
       const kept = held ? waiting : `${file}.bak-unusable-1`;
       const first = new Vault(dir);
       assert.deepEqual(first.trouble, { file, why: 'none', keptAs: null, source: null, unread: [], unusable: [kept], recovered: [], saving: 'on' });
+      first.told();
       first.close();
       for (let n = 0; n < starts; n++) {
         const vault = new Vault(dir);
@@ -511,6 +513,85 @@ test('a list of settled copies that makes no sense is left out', (t) => {
     vault.close();
     assert.equal('settledCopies' in JSON.parse(fs.readFileSync(file, 'utf8')), false);
   }
+});
+
+test('a copy of no use is told of until the user has seen it, whenever the app was interrupted', (t) => {
+  for (const left of ['only the renamed copy', 'the new state file as well', 'a damaged state file']) {
+    const { dir, file } = folder(t);
+    fs.writeFileSync(`${file}.bak`, '{bad');
+    if (left === 'a damaged state file') fs.writeFileSync(file, '{also bad');
+    new Vault(dir); // killed before the page was there
+    if (left === 'only the renamed copy') fs.rmSync(file);
+    const [copy] = fs.readdirSync(dir).filter((name) => name.includes('.bak-unusable-')).map((name) => path.join(dir, name));
+    for (let n = 0; n < 2; n++) {
+      const vault = new Vault(dir);
+      assert.deepEqual([vault.trouble?.unusable, vault.trouble?.saving], [[copy], 'on'], left);
+      if (n) vault.told();
+      vault.close();
+    }
+    for (let n = 0; n < 2; n++) {
+      const vault = new Vault(dir);
+      assert.equal(vault.trouble, null, left);
+      vault.close();
+    }
+    fs.rmSync(copy); // then it need not be remembered either
+    new Vault(dir).close();
+    assert.equal('settledCopies' in JSON.parse(fs.readFileSync(file, 'utf8')), false);
+  }
+});
+
+test('a copy of no use that was told of before it could be renamed is not told of again under its new name', (t) => {
+  const { dir, file } = folder(t);
+  stored(dir);
+  const waiting = `${file}.bak-waiting-1`;
+  fs.writeFileSync(waiting, '{bad');
+  const renaming = failing(t, 'renameSync', 'EBUSY', ([from]) => from === waiting);
+  const first = new Vault(dir);
+  first.told();
+  first.close();
+  renaming.mock.restore();
+  for (let n = 0; n < 3; n++) {
+    const vault = new Vault(dir);
+    assert.equal(vault.trouble, null);
+    vault.close();
+  }
+  assert.ok(fs.existsSync(`${file}.bak-unusable-1`));
+});
+
+test('copies that become readable one after the other leave the language of the latest', (t) => {
+  const { dir, file } = folder(t);
+  const disk = (locale: string, id: string) => JSON.stringify({ schema: 2, prefs: { locale }, sessions: [{ ...session, id }] });
+  fs.writeFileSync(file, disk('en', 'now'));
+  fs.writeFileSync(`${file}.bak-waiting-1`, disk('en', 'older'));
+  fs.writeFileSync(`${file}.bak-waiting-2`, disk('zh', 'newer'));
+  t.mock.method(Atomics, 'wait', () => 'timed-out');
+  const reading = failing(t, 'readFileSync', 'EBUSY', ([from]) => from === `${file}.bak-waiting-1`);
+  const first = new Vault(dir);
+  assert.deepEqual([first.prefs.locale, ids(first)], ['zh', ['newer', 'now']]);
+  first.close();
+  reading.mock.restore();
+  const second = new Vault(dir);
+  assert.deepEqual([second.prefs.locale, ids(second)], ['zh', ['older', 'newer', 'now']]);
+  second.close();
+
+  fs.writeFileSync(`${file}.bak-waiting-3`, disk('en', 'latest')); // and a later one does change it
+  assert.equal(new Vault(dir).prefs.locale, 'en');
+});
+
+test('a copy set aside does not get the name of one that is settled', (t) => {
+  const { dir, file } = folder(t);
+  t.mock.method(Atomics, 'wait', () => 'timed-out');
+  t.mock.method(Date, 'now', () => 17);
+  const earlier = { ...JSON.parse(withSessions('s1')), settledCopies: ['switchboard.json.bak-waiting-17'] };
+  fs.writeFileSync(`${file}.bak`, JSON.stringify(earlier)); // the copy waiting-17 itself is gone
+  fs.writeFileSync(`${file}.bak-waiting-16`, withSessions('s2'));
+  fs.writeFileSync(file, JSON.stringify(earlier));
+  new Vault(dir).close();
+  const vault = new Vault(dir) as unknown as { moveAside(copy: string, kind: string, stamp: number): string | null };
+  fs.writeFileSync(`${file}.bak`, withSessions('s3'));
+  assert.equal(vault.moveAside(`${file}.bak`, '.bak-waiting-', 17), `${file}.bak-waiting-18`);
+  (vault as unknown as Vault).close();
+  assert.ok(ids(new Vault(dir)).includes('s3'));
 });
 
 test('D4: when changes stop getting into the file the user is told once, and saving goes on by itself', (t) => {
