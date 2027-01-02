@@ -26,9 +26,10 @@ export interface StateTrouble {
   /**
    * unusable: damaged or from a newer version · unreadable: cannot be read at all · missing: gone, though a copy is
    * there · none: the file is sound, this is only about earlier copies · unwritable: sound, but changes do not get into it
+   * · partly: some of its sessions are damaged, the rest is in use
    */
-  why: 'unusable' | 'unreadable' | 'missing' | 'none' | 'unwritable';
-  /** Where an unusable file was kept; null when there is no such copy. */
+  why: 'unusable' | 'unreadable' | 'missing' | 'none' | 'unwritable' | 'partly';
+  /** Where an unusable or partly damaged file was kept; null when there is no such copy. */
   keptAs: string | null;
   /** The earlier file the sessions and settings were taken from; null when there was none. */
   source: string | null;
@@ -38,6 +39,8 @@ export interface StateTrouble {
   unusable: string[];
   /** Copies that could not be read for a while and can be now: their sessions are back. The files are still there. */
   recovered: string[];
+  /** Earlier copies that are in use, except for some damaged sessions: where each of them is now. */
+  partial?: string[];
   /** off: nothing is written in this run, to protect the file · failing: writing was tried and did not work */
   saving: 'on' | 'off' | 'failing';
 }
@@ -82,10 +85,10 @@ const READ_PAUSE_MS = 100;
 /**
  * The state in `file`. Without one, `why` tells a file that is not there from one whose content is of no use
  * and from one that cannot be read, which says nothing about its content. Without a list of sessions, be it an empty
- * one, the content is damaged: we always write one. A virus scanner or a sync
- * program may hold a file for a moment, so reading is tried a few times.
+ * one, or with nothing but damaged ones in it, the content is damaged: we always write one. `partial` tells that some
+ * of them are. A virus scanner or a sync program may hold a file for a moment, so reading is tried a few times.
  */
-function readDisk(file: string): { disk: Partial<Disk> } | { disk?: undefined; why: 'missing' | 'unusable' | 'unreadable' } {
+function readDisk(file: string): { disk: Partial<Disk>; partial: boolean } | { disk?: undefined; partial?: undefined; why: 'missing' | 'unusable' | 'unreadable' } {
   let content = '';
   for (let tries = 1; ; tries++) {
     try {
@@ -102,7 +105,10 @@ function readDisk(file: string): { disk: Partial<Disk> } | { disk?: undefined; w
   }
   try {
     const disk = JSON.parse(content);
-    if (disk?.schema === SCHEMA && Array.isArray(disk.sessions)) return { disk };
+    if (disk?.schema === SCHEMA && Array.isArray(disk.sessions)) {
+      const sound = disk.sessions.filter(isSession).length;
+      if (sound || !disk.sessions.length) return { disk, partial: sound < disk.sessions.length };
+    }
   } catch {
     // damaged
   }
@@ -111,6 +117,8 @@ function readDisk(file: string): { disk: Partial<Disk> } | { disk?: undefined; w
 
 /** When a copy was set aside, from its name. */
 const stampOf = (copy: string) => Number(copy.slice(copy.lastIndexOf('-') + 1)) || 0;
+
+const isSession = (raw: any) => !!raw && typeof raw.id === 'string' && raw.id !== '';
 
 const text = (value: unknown, fallback = '') => (typeof value === 'string' ? value : fallback);
 
@@ -127,6 +135,8 @@ const text = (value: unknown, fallback = '') => (typeof value === 'string' ? val
  * When that copy is needed but of no use, it is renamed before anything is written, so that later starts do not
  * replace it, and the user is told where it is until told() says that they were. When it could not even be read, every start tries it again, and adds its sessions once that works.
  * A copy that cannot be renamed is left alone, and nothing is written.
+ *
+ * Of a file or copy with some damaged sessions the others are used, and it is kept in the same ways.
  */
 export class Vault {
   private current: Prefs = structuredClone(DEFAULT_PREFS);
@@ -163,13 +173,26 @@ export class Vault {
       const gone = (name: string) => name.startsWith(FILE_NAME + UNUSABLE) && !fs.existsSync(path.join(folder, name));
       this.settledCopies = settledCopies.filter((name) => typeof name === 'string' && !gone(name));
     }
-    if (found.disk) this.backUp();
+    if (found.disk && !found.partial) this.backUp();
 
     const unread: string[] = [];
     const unusable: string[] = [];
     const recovered: string[] = [];
+    const partial: string[] = [];
+    /** All whose sessions are added in this start. */
+    const added: string[] = [];
     const settled: [copy: string, kind: string][] = [];
     const before = this.settledCopies.length;
+    /** A copy that is needed is still where the next start would replace it. */
+    let exposed = false;
+    let inUse = backup;
+    if (!found.disk && earlier.partial) {
+      // its sessions are in the list already; the loop below does the rest
+      const moved = found.why === 'unreadable' ? null : this.moveAside(backup, WAITING, Date.now());
+      if (moved) this.settledCopies.push(path.basename((inUse = moved)));
+      else partial.push(backup);
+      exposed = !moved;
+    }
     for (const copy of this.copies(WAITING)) {
       const read = readDisk(copy);
       const done = this.settledCopies.includes(path.basename(copy));
@@ -177,18 +200,23 @@ export class Vault {
         if (!done && read.why === 'unreadable') unread.push(copy);
         continue;
       }
-      settled.push([copy, read.disk ? RESTORED : UNUSABLE]);
+      settled.push([copy, read.disk && !read.partial ? RESTORED : UNUSABLE]);
+      if (read.partial) partial.push(copy);
       if (done) continue; // only the new name is missing
-      (read.disk ? recovered : unusable).push(copy);
+      if (!read.partial) (read.disk ? recovered : unusable).push(copy);
       if (!read.disk) continue; // settled once the user knows
+      added.push(copy);
       this.merge(read.disk, stampOf(copy));
       this.backupDue = true;
       this.settledCopies.push(path.basename(copy));
     }
 
     let keptAs: string | null = null;
+    if (found.partial) {
+      keptAs = this.keepAside();
+      this.sealed = !keptAs;
+    }
     if (!found.disk) {
-      let exposed = false;
       if (!earlier.disk && earlier.why !== 'missing') {
         const closed = earlier.why === 'unreadable';
         // an unreadable state file keeps this run from writing, so that the copy is safe where it is
@@ -202,10 +230,12 @@ export class Vault {
 
     // Renamed by a run that ended before the user was told. Not when the list of those they know of cannot be read.
     if (found.disk || (found.why !== 'unreadable' && (earlier.disk || earlier.why !== 'unreadable'))) {
-      for (const copy of this.copies(UNUSABLE)) if (!unusable.includes(copy) && !this.settledCopies.includes(path.basename(copy))) unusable.push(copy);
+      for (const copy of this.copies(UNUSABLE)) {
+        if (!unusable.includes(copy) && !this.settledCopies.includes(path.basename(copy))) (readDisk(copy).partial ? partial : unusable).push(copy);
+      }
     }
 
-    let source = found.disk ? null : earlier.disk ? backup : (recovered[0] ?? null);
+    let source = found.disk ? null : earlier.disk ? inUse : (added[0] ?? null);
     for (const candidate of found.disk || source || unread.length ? [] : olderFiles) {
       const old = readJson(candidate);
       if (!old) continue;
@@ -215,25 +245,26 @@ export class Vault {
       break;
     }
 
-    const why = found.disk ? 'none' : found.why;
-    const told = (!found.disk && (found.why !== 'missing' || !!earlier.disk)) || unread.length + unusable.length + recovered.length > 0;
+    const why = found.partial ? 'partly' : found.disk ? 'none' : found.why;
+    const told = (!found.disk && (found.why !== 'missing' || !!earlier.disk)) || found.partial || unread.length + unusable.length + recovered.length + partial.length > 0;
     // at once: the next start must find this, not the unusable file again
-    const saved = !((told && !found.disk) || source || this.settledCopies.length > before) || this.save();
+    const saved = !((told && !found.disk) || found.partial || source || this.settledCopies.length > before) || this.save();
     for (const [copy, kind] of saved && !this.sealed ? settled : []) {
       const moved = this.moveAside(copy, kind, stampOf(copy) || Date.now());
       if (!moved) continue;
       const known = this.settledCopies.includes(path.basename(copy));
       this.settledCopies = this.settledCopies.filter((name) => name !== path.basename(copy));
-      if (known && kind === UNUSABLE) this.settledCopies.push(path.basename(moved));
-      for (const list of [recovered, unusable]) if (list.includes(copy)) list[list.indexOf(copy)] = moved;
+      if (known && kind === UNUSABLE && !partial.includes(copy)) this.settledCopies.push(path.basename(moved));
+      for (const list of [recovered, unusable, partial]) if (list.includes(copy)) list[list.indexOf(copy)] = moved;
       if (source === copy) source = moved;
     }
-    if (told) this.trouble = { file: this.file, why, keptAs, source, unread, unusable, recovered, saving: this.sealed ? 'off' : saved ? 'on' : 'failing' };
+    const saving = this.sealed ? 'off' : saved ? 'on' : 'failing';
+    if (told) this.trouble = { file: this.file, why, keptAs, source, unread, unusable, recovered, ...(partial.length ? { partial } : {}), saving };
   }
 
-  /** The user has seen `trouble`: the copies of no use need not be mentioned again. */
+  /** The user has seen `trouble`: the copies that are damaged need not be mentioned again. */
   told() {
-    const news = (this.trouble?.unusable ?? []).map((copy) => path.basename(copy)).filter((name) => !this.settledCopies.includes(name));
+    const news = [...(this.trouble?.unusable ?? []), ...(this.trouble?.partial ?? [])].map((copy) => path.basename(copy)).filter((name) => !this.settledCopies.includes(name));
     if (!news.length) return;
     this.settledCopies.push(...news);
     this.touch();
@@ -397,7 +428,7 @@ export class Vault {
 
   private adopt(prefs: unknown, sessions: unknown) {
     this.current = soundPrefs(prefs);
-    this.roster = Array.isArray(sessions) ? sessions.filter((s) => s && typeof s.id === 'string' && s.id).map(soundSession) : [];
+    this.roster = Array.isArray(sessions) ? sessions.filter(isSession).map(soundSession) : [];
   }
 }
 

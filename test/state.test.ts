@@ -693,7 +693,7 @@ test('D4: a failure that was told at the start is not told again; one before any
   still.mock.restore();
 });
 
-for (const content of ['{"schema":2}', '{"schema":2,"sessions":{"s1":{}}}', '{"schema":2,"prefs":{"locale":"zh"},"sessions":null}']) {
+for (const content of ['{"schema":2,"sessions":[null,null]}', '{"schema":2,"sessions":[{"title":"a"},"b",{"id":""}]}', '{"schema":2}', '{"schema":2,"sessions":{"s1":{}}}', '{"schema":2,"prefs":{"locale":"zh"},"sessions":null}']) {
   test(`D29: a file without a list of sessions is damaged: ${content}`, (t) => {
     const { dir, file, asideFiles } = folder(t);
     stored(dir);
@@ -719,6 +719,103 @@ for (const content of ['{"schema":2}', '{"schema":2,"sessions":{"s1":{}}}', '{"s
     other.close();
   });
 }
+
+/** A file with the sessions `ids`, and damaged ones between them. */
+const withDamaged = (...ids: string[]) => JSON.stringify({ schema: 2, prefs: { termFontPx: 17 }, sessions: [null, ...ids.flatMap((id) => [{ ...session, id }, { title: `damaged ${id}` }])] });
+const damagedCopies = (dir: string, content: string) => fs.readdirSync(dir).filter((name) => fs.readFileSync(path.join(dir, name), 'utf8') === content);
+
+test('D29: of a file with some damaged sessions the others are used, and it is kept', (t) => {
+  const { dir, file, asideFiles } = folder(t);
+  const content = withDamaged('s1', 's2');
+  fs.writeFileSync(file, content);
+  fs.writeFileSync(`${file}.bak`, withSessions('s1', 's2', 's3'));
+  const vault = new Vault(dir);
+  assert.deepEqual([ids(vault), vault.prefs.termFontPx], [['s1', 's2'], 17]);
+  const aside = path.join(dir, asideFiles()[0]);
+  assert.deepEqual(vault.trouble, { file, why: 'partly', keptAs: aside, source: null, unread: [], unusable: [], recovered: [], saving: 'on' });
+  assert.equal(fs.readFileSync(aside, 'utf8'), content);
+  assert.equal(fs.readFileSync(`${file}.bak`, 'utf8'), withSessions('s1', 's2', 's3'), 'not replaced by what has less');
+  vault.close();
+  const next = new Vault(dir);
+  assert.deepEqual([next.trouble, ids(next), asideFiles().length], [null, ['s1', 's2'], 1]);
+  next.close();
+});
+
+test('D29: a file with some damaged sessions that cannot be kept is not overwritten', (t) => {
+  const { dir, file } = folder(t);
+  const content = withDamaged('s1');
+  fs.writeFileSync(file, content);
+  const full = failing(t, 'copyFileSync', 'ENOSPC', () => true);
+  const vault = new Vault(dir);
+  assert.deepEqual([ids(vault), vault.trouble?.why, vault.trouble?.keptAs, vault.trouble?.saving], [['s1'], 'partly', null, 'off']);
+  vault.patchPrefs({ termFontPx: 20 });
+  vault.close();
+  assert.equal(fs.readFileSync(file, 'utf8'), content);
+  full.mock.restore();
+});
+
+for (const main of ['damaged', 'missing'] as const) {
+  test(`D29: of the copy of the last good start the sound sessions are used, and it is kept: state file ${main}`, (t) => {
+    const { dir, file } = folder(t);
+    const content = withDamaged('s1', 's2');
+    if (main === 'damaged') fs.writeFileSync(file, '{bad');
+    fs.writeFileSync(`${file}.bak`, content);
+    const told = [];
+    for (let start = 0; start < 4; start++) {
+      const vault = new Vault(dir);
+      assert.deepEqual(ids(vault), start < 2 ? ['s1', 's2'] : ['s2']);
+      const kept = damagedCopies(dir, content);
+      assert.equal(kept.length, 1);
+      if (!start) assert.equal(vault.trouble?.source, path.join(dir, kept[0]));
+      if (vault.trouble) assert.deepEqual([vault.trouble.partial, vault.trouble.saving], [[path.join(dir, kept[0])], 'on']);
+      told.push(!!vault.trouble);
+      if (start === 1) vault.dropSession('s1'); // and it does not come back
+      if (start === 1) vault.told(); // only now has the page shown it
+      vault.close();
+    }
+    assert.deepEqual(told, [true, true, false, false]);
+  });
+}
+
+test('D29: a copy with some damaged sessions that cannot be renamed, or is found on a full disk, is not lost', (t) => {
+  const { dir, file } = folder(t);
+  const content = withDamaged('s1');
+  fs.writeFileSync(file, '{bad');
+  fs.writeFileSync(`${file}.bak`, content);
+  const busy = failing(t, 'renameSync', 'EBUSY', () => true);
+  const held = new Vault(dir);
+  assert.deepEqual([ids(held), held.trouble?.saving, held.trouble?.partial], [['s1'], 'off', [`${file}.bak`]]);
+  held.close();
+  busy.mock.restore();
+  const full = failing(t, 'writeFileSync', 'ENOSPC', () => true);
+  for (let start = 0; start < 2; start++) {
+    const vault = new Vault(dir);
+    assert.deepEqual([ids(vault), vault.trouble?.saving, vault.trouble?.partial?.length], [['s1'], 'failing', 1]);
+    vault.close();
+    assert.equal(damagedCopies(dir, content).length, 1);
+  }
+  full.mock.restore();
+  const last = new Vault(dir);
+  assert.deepEqual([ids(last), last.trouble?.saving, last.trouble?.source], [['s1'], 'on', last.trouble?.partial?.[0]]);
+  last.told();
+  last.close();
+  const after = new Vault(dir);
+  assert.deepEqual([ids(after), after.trouble, damagedCopies(dir, content).length], [['s1'], null, 1]);
+  after.close();
+});
+
+test('D29: a copy that can be read again and has some damaged sessions is added and kept', (t) => {
+  const { dir, file } = folder(t);
+  const content = withDamaged('s1');
+  fs.writeFileSync(file, withSessions('new'));
+  fs.writeFileSync(`${file}.bak-waiting-1`, content);
+  const vault = new Vault(dir);
+  assert.deepEqual([ids(vault), vault.trouble?.recovered, vault.trouble?.partial], [['s1', 'new'], [], [`${file}.bak-unusable-1`]]);
+  vault.told();
+  vault.close();
+  assert.equal(fs.readFileSync(`${file}.bak-unusable-1`, 'utf8'), content);
+  assert.equal(new Vault(dir).trouble, null);
+});
 
 test('D29: an empty list of sessions is a sound one', (t) => {
   const { dir, file } = folder(t);

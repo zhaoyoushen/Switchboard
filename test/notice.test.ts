@@ -122,6 +122,29 @@ test('a failure to save is taken back once saving works, and the next one is tol
   assert.deepEqual(messages(), [], 'what the user has confirmed does not come back');
 });
 
+test('D29: what is said about damaged sessions', () => {
+  const damaged = `${file}.bak-unusable-19`;
+  const partial = { ...none, partial: [damaged] };
+  const cases: [trouble: StateTrouble, zh: RegExp[], en: RegExp[]][] = [
+    [{ file, why: 'partly', keptAs, source: null, saving: 'on', ...none }, [/^有些保存的会话已经损坏/, /其余的会话和设置都已载入/, /另存为/], [/^Some of your saved sessions are damaged/, /all other sessions and your settings are/, /was kept as/]],
+    [{ file, why: 'partly', keptAs, source: null, saving: 'failing', ...none }, [/^会话和设置暂时无法保存/, /有些会话已经损坏/, /另存为/], [/cannot be saved right now/, /are damaged/, /was kept as/]],
+    [{ file, why: 'partly', keptAs: null, source: null, saving: 'off', ...none }, [/不会保存/, /没能把这个文件另存/, /仍在原处/], [/will not be saved/, /could not be copied/, /still in its place/]],
+    [{ file, why: 'unusable', keptAs, source: damaged, saving: 'on', ...partial }, [/较早的备份恢复/, /有些会话已经损坏，没有载入/, /请不要删除它/], [/restored from an earlier copy/, /could not be loaded; the others are/, /Do not delete it/]],
+    [{ file, why: 'unusable', keptAs: null, source: `${file}.bak`, saving: 'off', ...none, partial: [`${file}.bak`] }, [/不会保存/, /现在不能改名保留/], [/will not be saved/, /could not be renamed/]],
+    [{ file, why: 'none', keptAs: null, source: null, saving: 'on', ...partial }, [/^有些保存的会话已经损坏/, /用到了它的一份备份/, /请不要删除它/], [/^Some of your saved sessions/, /an earlier copy of it was used/, /Do not delete it/]],
+  ];
+  for (const [trouble, zh, en] of cases) {
+    for (const [locale, expected] of [['zh', zh], ['en', en]] as const) {
+      const shell = new Shell({ locale: () => locale, say: (key, vars) => translate(locale, key, vars), alertsOn: () => false, sessions: () => [] });
+      shell.tellStateTrouble(trouble);
+      const [{ message, detail }] = shell.notices();
+      for (const part of expected) assert.match(`${message}\n${detail}`, part);
+      for (const copy of trouble.partial ?? []) assert.ok(detail.split('\n').includes(copy));
+      assert.doesNotMatch(detail, /可以删除|you can delete|是空的|empty|[{}]/);
+    }
+  }
+});
+
 // Every mix of what can have happened to the state file and to earlier copies, with each way of saving.
 const mixes: Omit<StateTrouble, 'saving'>[] = [];
 const recoveredMixes = [[], [restored], [restored, waiting]];

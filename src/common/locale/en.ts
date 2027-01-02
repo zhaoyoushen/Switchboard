@@ -164,11 +164,15 @@ export const en: Wording = {
     unusable: 'An earlier copy of your sessions and settings could not be understood',
     recovered: 'The sessions and settings in an earlier copy are back',
     failing: 'Your sessions and settings cannot be saved right now',
+    partly: 'Some of your saved sessions are damaged and could not be loaded',
     whyUnusable: 'What happened: the file with your sessions and settings could not be understood. It may be damaged, or written by a newer version of Switchboard.',
     whyNotKept: 'What happened: the file with your sessions and settings could not be understood, and it could not be copied to a safe place either. The disk may be full.',
     whyMissing: 'What happened: the file with your sessions and settings is gone.',
     whyUnreadable: 'What happened: the file with your sessions and settings could not be opened. Another program may be using it, or you may not have permission to read it.',
     whyUnwritable: 'What happened: the file with your sessions and settings could not be written.',
+    whyPartly: 'What happened: some of the sessions in the file with your sessions and settings are damaged.',
+    whyPartlyNotKept: 'What happened: some of the sessions in the file with your sessions and settings are damaged, and the file could not be copied to a safe place. The disk may be full.',
+    whyCopyPartly: 'What happened: when the file with your sessions could not be used, an earlier copy of it was used. Some of the sessions in that copy are damaged.',
     whyStillUnread: 'What happened: when the file with your sessions could not be used, the earlier copy of it could not be read either. It still cannot be read.',
     whyRecovered: 'What happened: an earlier copy that could not be read before can be read again.',
     whyNowUnusable: 'What happened: when the file with your sessions could not be used, an earlier copy of it was needed, but the content of that copy could not be understood.',
@@ -176,6 +180,7 @@ export const en: Wording = {
     effectEmpty: 'What this means: there was no earlier copy to use, so the session list is empty and the settings are back to their defaults.',
     effectUnread: 'What this means: the sessions in that copy are missing from the list for now. Sessions in the list now, sessions you add and settings you change are saved as usual.',
     effectUnusable: 'What this means: the sessions and settings in that copy cannot be brought back automatically. Sessions in the list now, sessions you add and settings you change are saved as usual.',
+    effectPartly: 'What this means: the damaged sessions are not in the list; all other sessions and your settings are. Sessions in the list now, sessions you add and settings you change are saved as usual.',
     effectUnsaved:
       'What this means: you can use Switchboard, but sessions you add and settings you change now will be gone once you quit. This protects the files that are already there. To save again, fix the problem and restart Switchboard.',
     effectFailing:
@@ -189,6 +194,8 @@ export const en: Wording = {
     unusableOnce: 'This copy is kept, and you will not be told again, so please note where it is.',
     unusableKept: 'This copy is kept, so please note where it is. It may be renamed later, but stays in the same folder.',
     unusableHeld: 'This copy could not be renamed to keep it safe. Another program may be using it. Close that program and restart Switchboard to save again.',
+    copyPartly:
+      'Some of the sessions in this copy are damaged and could not be loaded; the others are in the list. The copy is here, and has not been changed. It may be renamed later, but stays in the same folder:\n{paths}\nDo not delete it unless you are sure you no longer need the damaged ones.',
     copyUnread:
       'The copy that could not be read is here, and has not been changed:\n{paths}\nWhat you can do: close any program that may be using it, or give yourself permission to read it, then restart Switchboard. Its sessions are then added back to the list. Do not delete it unless you are sure you no longer need them; once it is moved away or deleted, this message stops.',
     copyBack:

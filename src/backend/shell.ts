@@ -102,17 +102,18 @@ export class Shell {
     this.push('notice.changed', this.notices());
   }
 
-  private wordingOf({ file, why, keptAs, source, unread, unusable, recovered, saving }: StateTrouble): Omit<Notice, 'id'> {
+  private wordingOf({ file, why, keptAs, source, unread, unusable, recovered, partial = [], saving }: StateTrouble): Omit<Notice, 'id'> {
     const { say } = this.services;
-    const sound = why === 'none' || why === 'unwritable';
+    const sound = why === 'none' || why === 'unwritable' || why === 'partly';
     /** The copy could not be renamed, or need not be. */
     const inPlace = (copies: string[]) => copies.includes(`${file}.bak`);
     const reason = {
       unreadable: 'state.whyUnreadable',
       missing: 'state.whyMissing',
-      unusable: keptAs || inPlace([...unread, ...unusable]) ? 'state.whyUnusable' : 'state.whyNotKept',
+      unusable: keptAs || inPlace([...unread, ...unusable, ...partial]) ? 'state.whyUnusable' : 'state.whyNotKept',
       unwritable: 'state.whyUnwritable',
-      none: unread.length ? 'state.whyStillUnread' : recovered.length ? 'state.whyRecovered' : 'state.whyNowUnusable',
+      partly: keptAs ? 'state.whyPartly' : 'state.whyPartlyNotKept',
+      none: unread.length ? 'state.whyStillUnread' : recovered.length ? 'state.whyRecovered' : unusable.length ? 'state.whyNowUnusable' : 'state.whyCopyPartly',
     } as const;
     // with a sound file, what is shown did come from it
     const from = sound ? '' : source ? say('state.fromCopy', { source }) : say(unread.length ? 'state.fromUnread' : unusable.length ? 'state.fromUnusable' : 'state.fromNothing');
@@ -123,9 +124,11 @@ export class Shell {
           ? [say('state.unread'), say('state.effectUnread')]
           : recovered.length
             ? [say('state.recovered'), '']
-            : sound
-              ? [say('state.unusable'), say('state.effectUnusable')]
-              : [say('state.empty'), say('state.effectEmpty')],
+            : why === 'partly' || (sound && !unusable.length)
+              ? [say('state.partly'), say('state.effectPartly')]
+              : sound
+                ? [say('state.unusable'), say('state.effectUnusable')]
+                : [say('state.empty'), say('state.effectEmpty')],
       off: [say('state.unsaved'), `${say('state.effectUnsaved')}\n${from}`],
       failing: [say('state.failing'), `${say('state.effectFailing')}\n${from}`.trim()],
     };
@@ -133,7 +136,7 @@ export class Shell {
     const back = recovered.filter((copy) => copy !== source);
     // when saving worked only later on, the next start gives them their new names
     const named = !unusable.some((copy) => copy.startsWith(`${file}.bak-waiting-`));
-    const kept = inPlace(unusable) ? 'state.unusableHeld' : saving === 'on' && named ? 'state.unusableOnce' : 'state.unusableKept';
+    const kept = inPlace([...unusable, ...partial]) ? 'state.unusableHeld' : saving === 'on' && named ? 'state.unusableOnce' : 'state.unusableKept';
     const place = keptAs ? say('state.keptAs', { path: keptAs }) : say(why === 'missing' ? 'state.gone' : 'state.untouched', { path: file });
     const detail = [
       say(reason[why]),
@@ -141,9 +144,10 @@ export class Shell {
       back.length ? say(saving === 'on' ? 'state.copyBack' : 'state.copyBackUnsaved', { paths: back.join('\n') }) : '',
       // until their sessions are saved, these copies may be the only place that has them
       saving !== 'on' && (source || back.length) ? say('state.keepCopies') : '',
+      partial.length ? say('state.copyPartly', { paths: partial.join('\n') }) : '',
       unread.length ? say('state.copyUnread', { paths: unread.join('\n') }) : '',
       unusable.length ? say('state.copyUnusable', { paths: unusable.join('\n') }) : '',
-      unusable.length && why !== 'unreadable' ? say(kept) : '',
+      (unusable.length || inPlace(partial)) && why !== 'unreadable' ? say(kept) : '',
       why === 'none' ? '' : place,
     ].filter(Boolean);
     return { message, detail: detail.join('\n\n') };
