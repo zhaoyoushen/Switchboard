@@ -558,6 +558,12 @@ code {
   white-space: nowrap;
 }
 
+/* When there is not enough room, the directory and the heading give way first, the name last. */
+.ordinal,
+.tile-clock {
+  flex: none;
+}
+
 .ordinal {
   min-width: 14px;
   color: var(--ink-soft);
@@ -575,7 +581,12 @@ code {
 }
 
 .tile-name {
+  flex: 0 1 auto;
+  min-width: 3em;
+  max-width: 50%;
+  overflow: hidden;
   font-weight: 600;
+  text-overflow: ellipsis;
 }
 
 .tile-heading,
@@ -589,6 +600,8 @@ code {
 .tile-heading,
 .tile-dir,
 .tile-note {
+  flex-shrink: 4;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -625,9 +638,11 @@ code {
   flex: none;
   display: flex;
   gap: 4px;
+  margin-left: auto;
 }
 
 .tile-tools button {
+  min-width: 18px;
   height: 22px;
   padding: 0 7px;
   border-color: transparent;
@@ -650,6 +665,7 @@ code {
   position: relative;
   flex: 1;
   min-height: 0;
+  overflow: hidden;
   background: var(--surface-0);
 }
 
@@ -677,13 +693,19 @@ code {
   display: flex;
   align-items: center;
   gap: 8px;
+  max-width: calc(100% - 12px);
   padding: 6px 10px;
   border: 1px solid var(--line);
   border-radius: 8px;
   background: rgb(27 30 36 / 92%);
+  white-space: nowrap;
 }
 
-/* In dense grids tiles get narrow: shed the secondary details, keep lamp, name and buttons. */
+.tile-ended .narrow {
+  display: none;
+}
+
+/* In dense grids tiles get narrow: shed the details one after the other, down to the lamp and the close button. */
 @container (max-width: 560px) {
   .tile-dir,
   .tile-heading {
@@ -702,8 +724,80 @@ code {
     padding: 4px 6px;
   }
 
+  .tile-name {
+    max-width: none;
+  }
+
   .tile-tools button {
     padding: 0 4px;
+  }
+}
+
+@container (max-width: 260px) {
+  .tile-clock,
+  .tile-ended > .wide {
+    display: none;
+  }
+
+  .tile-name {
+    min-width: 0;
+  }
+
+  .tile-ended {
+    right: 6px;
+    bottom: 6px;
+    padding: 6px;
+  }
+}
+
+@container (max-width: 180px) {
+  .agent-tag,
+  .tile-tools .zoom {
+    display: none;
+  }
+
+  .tile-tools button {
+    padding: 0 3px;
+  }
+}
+
+@container (max-width: 110px) {
+  .tile-name,
+  .tile-ended .wide {
+    display: none;
+  }
+
+  .tile-bar {
+    gap: 4px;
+    padding: 4px 3px;
+  }
+
+  .tile-tools {
+    gap: 2px;
+  }
+
+  .tile-ended {
+    padding: 0;
+    border: none;
+  }
+
+  .tile-ended button {
+    padding: 0 5px;
+  }
+
+  .tile-ended .narrow {
+    display: inline;
+  }
+}
+
+@container (max-width: 64px) {
+  .tile-tools .reboot {
+    display: none;
+  }
+
+  .tile-bar {
+    gap: 2px;
+    padding: 2px;
   }
 }
 
