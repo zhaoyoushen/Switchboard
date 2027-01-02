@@ -30,14 +30,24 @@ function header(file: string): any {
   }
 }
 
+/** `folder` in a form fit for comparing. Codex may record the folder behind a link, or the link. */
+function folderId(folder: string): string {
+  try {
+    return pathId(fs.realpathSync.native(folder));
+  } catch {
+    return pathId(folder); // gone, or not on this machine
+  }
+}
+
 /**
  * Find the Codex conversation started in `dir` at or after `since` (epoch ms) and return its id,
  * which `codex resume <id>` accepts. Looks at today's and yesterday's rollouts; null when none fits.
+ * Conversations for which `taken` answers yes belong to other sessions and are passed over.
  */
-export function latestRollout(dir: string, since: number): string | null {
+export function latestRollout(dir: string, since: number, taken: (id: string) => boolean = () => false): string | null {
   try {
     const root = path.join(process.env.CODEX_HOME || path.join(os.homedir(), '.codex'), 'sessions');
-    const wanted = pathId(dir);
+    const wanted = folderId(dir);
     let winner: { id: string; touched: number } | null = null;
 
     for (const folder of [dayFolder(root, new Date()), dayFolder(root, new Date(Date.now() - DAY_MS))]) {
@@ -53,9 +63,9 @@ export function latestRollout(dir: string, since: number): string | null {
         const touched = fs.statSync(file).mtimeMs;
         if (touched < since - CLOCK_SLACK_MS || (winner && touched <= winner.touched)) continue;
         const head = header(file);
-        if (typeof head?.cwd !== 'string' || pathId(head.cwd) !== wanted) continue;
+        if (typeof head?.cwd !== 'string' || folderId(head.cwd) !== wanted) continue;
         const id = typeof head.id === 'string' && head.id ? head.id : UUID_AT_END.exec(name)?.[1];
-        if (id) winner = { id, touched };
+        if (id && !taken(id)) winner = { id, touched };
       }
     }
     return winner?.id ?? null;

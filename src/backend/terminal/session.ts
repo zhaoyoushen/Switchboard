@@ -27,10 +27,18 @@ export interface SessionEnv {
   specFor(agentId: string): AgentSpec;
   hookConfig(sessionId: string): string;
   remember(entry: SavedSession): void;
+  tokenTaken(token: string, exceptFor: string): boolean;
   onOutput(sessionId: string, data: string): void;
   /** `previous` is set only when the phase itself changed. */
   onChange(view: SessionView, previous: Phase | null): void;
 }
+
+/** What it takes to continue a conversation. */
+type Conversation = Pick<SavedSession, 'resumeToken' | 'memo'>;
+
+/** Ended from outside (Unix): by a signal, or with the exit code a program gives itself on receiving one. */
+const signalled = (end: { exitCode: number; signal?: number }) =>
+  process.platform !== 'win32' && (!!end.signal || [129, 130, 131, 137, 143].includes(end.exitCode));
 
 class Scrollback {
   private pieces: string[] = [];
@@ -127,15 +135,29 @@ export class LiveSession implements SessionPort {
     this.env.remember({ id, agent, title, dir, resumeToken, memo: this.memo, born, extraArgs });
   }
 
+  tokenTaken(token: string) {
+    return this.env.tokenTaken(token, this.view.id);
+  }
+
   hookConfig() {
     return this.env.hookConfig(this.view.id);
   }
 
   // ── Driven by the hub ──
 
-  /** Start the agent, continuing the earlier conversation when the tracker says that is possible. */
-  start(resume = this.tracker.resumable()) {
+  /**
+   * Start the agent, continuing the earlier conversation when the tracker says that is possible.
+   * @param given the conversation just given up because resuming it failed. It is taken back if the fresh
+   *              start fails as well: then the agent itself is at fault (a bad argument, a broken install).
+   */
+  start(resume = this.tracker.resumable(), given?: Conversation) {
     const { view, spec } = this;
+    const takeBack = () => {
+      if (!given) return;
+      view.resumeToken = given.resumeToken;
+      this.memo = given.memo;
+      this.save();
+    };
     if (!fs.existsSync(view.dir)) return this.refuse('fault.dirGone', { dir: view.dir });
 
     const program = locate(spec.exe);
@@ -157,6 +179,7 @@ export class LiveSession implements SessionPort {
         useConpty: true,
       });
     } catch (err: any) {
+      takeBack();
       return this.refuse('fault.spawn', { name: spec.label, exe: program, why: err?.message ?? String(err) });
     }
 
@@ -177,15 +200,23 @@ export class LiveSession implements SessionPort {
       this.child = null;
       // Death by signal is reported apart from the exit code (Unix only); number it as shells do.
       const exitCode = end.signal ? 128 + end.signal : end.exitCode;
-      if (resume && exitCode !== 0 && Date.now() - launchedAt < RESUME_GRACE_MS) {
+      const failedAtOnce = exitCode !== 0 && !signalled(end) && Date.now() - launchedAt < RESUME_GRACE_MS;
+      if (resume && failedAtOnce) {
+        const conversation = { resumeToken: view.resumeToken, memo: { ...this.memo } };
         this.print(`\r\n${AMBER}${this.env.say('session.resumeFailed')}${RESET}\r\n`);
         this.tracker.resumeRejected();
-        this.start(false);
+        this.start(false, conversation);
         return;
       }
+      if (failedAtOnce) takeBack();
       view.exitCode = exitCode;
       this.report('ended', keyed('note.exited', { code: exitCode }), true);
     });
+  }
+
+  /** Starting went wrong in a way `start` does not expect. */
+  failed(err: unknown) {
+    this.refuse('fault.spawn', { name: this.spec.label, exe: this.spec.exe, why: err instanceof Error ? err.message : String(err) });
   }
 
   type(data: string) {

@@ -148,6 +148,52 @@ export const en: Wording = {
     codex: 'npm i -g @openai/codex, then run codex once to sign in',
   },
 
+  state: {
+    ok: 'OK',
+    restored: 'Your sessions and settings were restored from an earlier copy',
+    empty: 'Your saved sessions and settings could not be loaded',
+    unsaved: 'Changes made this time will not be saved',
+    unread: 'An earlier copy of your sessions and settings could not be read',
+    unusable: 'An earlier copy of your sessions and settings could not be understood',
+    recovered: 'The sessions and settings in an earlier copy are back',
+    failing: 'Your sessions and settings cannot be saved right now',
+    whyUnusable: 'What happened: the file with your sessions and settings could not be understood. It may be damaged, or written by a newer version of Switchboard.',
+    whyNotKept: 'What happened: the file with your sessions and settings could not be understood, and it could not be copied to a safe place either. The disk may be full.',
+    whyMissing: 'What happened: the file with your sessions and settings is gone.',
+    whyUnreadable: 'What happened: the file with your sessions and settings could not be opened. Another program may be using it, or you may not have permission to read it.',
+    whyStillUnread: 'What happened: when the file with your sessions could not be used, the earlier copy of it could not be read either. It still cannot be read.',
+    whyRecovered: 'What happened: an earlier copy that could not be read before can be read again.',
+    whyNowUnusable: 'What happened: an earlier copy that could not be read before can be opened now, but its content could not be understood.',
+    effectRestored: 'What this means: sessions you added and settings you changed after that copy was made are missing. The copy used is:\n{source}',
+    effectEmpty: 'What this means: there was no earlier copy to use, so the session list is empty and the settings are back to their defaults.',
+    effectUnread: 'What this means: the sessions in that copy are missing from the list for now. Sessions in the list now, sessions you add and settings you change are saved as usual.',
+    effectUnusable: 'What this means: the sessions and settings in that copy cannot be brought back automatically. Sessions in the list now, sessions you add and settings you change are saved as usual.',
+    effectUnsaved:
+      'What this means: you can use Switchboard, but sessions you add and settings you change now will be gone once you quit. This protects the files that are already there. To save again, fix the problem and restart Switchboard.',
+    effectFailing:
+      'What this means: writing to the disk failed. It may be full. You can use Switchboard, and it will try again whenever something changes and when you quit. If that keeps failing, sessions you add and settings you change now will be lost.',
+    fromCopy: 'What you see now comes from an earlier copy:\n{source}',
+    fromNothing: 'There was no earlier copy to use, so the session list starts out empty.',
+    fromUnread: 'The earlier copy could not be read either, so the session list starts out empty.',
+    fromUnusable: 'The earlier copy could not be understood either, so the session list starts out empty.',
+    copyUnusable:
+      'The copy that could not be understood is here, and has not been changed. It may be damaged, or written by a newer version of Switchboard:\n{paths}\nWhat you can do: if you have used a newer version, install it and quit Switchboard, move switchboard.json somewhere else, then rename this copy to switchboard.json.',
+    unusableOnce: 'This copy is kept, and you will not be told again, so please note where it is.',
+    unusableKept: 'This copy is kept, so please note where it is. It may be renamed later, but stays in the same folder.',
+    unusableHeld: 'This copy could not be renamed to keep it safe. Another program may be using it. Close that program and restart Switchboard to save again.',
+    copyUnread:
+      'The copy that could not be read is here, and has not been changed:\n{paths}\nWhat you can do: close any program that may be using it, or give yourself permission to read it, then restart Switchboard. Its sessions are then added back to the list. Do not delete it unless you are sure you no longer need them; once it is moved away or deleted, this message stops.',
+    copyBack:
+      'Its sessions were added back to the list, and the sessions you added since are still there. Where a setting was changed in both, the later change was kept, except for the language. The copy is still here; you can delete it once you have checked your sessions:\n{paths}',
+    copyBackFailing:
+      'Its sessions were added back to the list, and the sessions you added since are still there. Where a setting was changed in both, the later change was kept, except for the language. Do not delete this copy yet. Free up disk space first, and delete it only after saving has worked:\n{paths}',
+    copyBackUnsaved:
+      'Its sessions were added back to the list, and the sessions you added since are still there. Where a setting was changed in both, the later change was kept, except for the language. Do not delete this copy yet. Fix the problem and restart Switchboard first, and delete it only after saving has worked:\n{paths}',
+    keptAs: 'The original file was kept as:\n{path}',
+    untouched: 'The original file is still in its place and has not been changed:\n{path}',
+    gone: 'The original file is no longer in its place:\n{path}',
+  },
+
   shell: {
     blockedTitle: '🟡 {name} needs you',
     blockedBody: 'Waiting for an answer or approval',
@@ -169,6 +215,7 @@ export const en: Wording = {
     emptyDir: '(empty)',
     notGit: 'Not a git repository: {dir}',
     worktree: 'Could not create the worktree: {why}',
+    worktreeTaken: '{dir} already exists and is not a worktree of this repository. Choose another session name.',
     dirGone: 'Working directory does not exist: {dir}',
     spawn: 'Could not start {name} ({exe}): {why}',
   },

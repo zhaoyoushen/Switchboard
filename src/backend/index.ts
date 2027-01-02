@@ -101,6 +101,7 @@ async function main() {
   shell.open();
   hub.reopenSaved();
   shell.refreshSummary();
+  if (vault.trouble) shell.tellStateTrouble(vault.trouble);
 }
 
 main().catch((err) => {

@@ -4,12 +4,17 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 
-/** Claude Code hook events we subscribe to; `true` marks the ones that take a tool matcher. */
+/**
+ * Claude Code hook events we subscribe to; `true` marks the ones that take a tool matcher.
+ * One name a Claude version does not know makes it ignore all of them: every event here must be as old
+ * as HTTP hooks themselves (they work from 2.1.64 on). StopFailure (2.1.78), for one, is not.
+ */
 const SUBSCRIPTIONS: readonly (readonly [event: string, perTool: boolean])[] = [
   ['SessionStart', false],
   ['UserPromptSubmit', false],
   ['PreToolUse', true],
   ['PostToolUse', true],
+  ['PostToolUseFailure', true],
   ['PermissionRequest', true],
   ['Notification', false],
   ['Stop', false],

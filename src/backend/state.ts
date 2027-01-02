@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { DEFAULT_PREFS, VIEW_MODES, type AgentSpec, type AgentTweak, type DetectorKind, type Prefs, type ViewMode } from '../common/model';
+import { isDeepStrictEqual } from 'node:util';
+import { CUSTOM_AGENT_TEMPLATE, DEFAULT_PREFS, VIEW_MODES, type AgentSpec, type AgentTweak, type DetectorKind, type Prefs, type ViewMode } from '../common/model';
 
 /** What is remembered about a session between runs. */
 export interface SavedSession {
@@ -15,14 +16,42 @@ export interface SavedSession {
   extraArgs: string;
 }
 
+/** A start on which something saved earlier could not be used, or was found again, and what was done about it. All names are full paths. */
+export interface StateTrouble {
+  file: string;
+  /** unusable: damaged or from a newer version · unreadable: cannot be read at all · missing: gone, though a copy is there · none: the file is sound, this is only about earlier copies */
+  why: 'unusable' | 'unreadable' | 'missing' | 'none';
+  /** Where an unusable file was kept; null when there is no such copy. */
+  keptAs: string | null;
+  /** The earlier file the sessions and settings were taken from; null when there was none. */
+  source: string | null;
+  /** Earlier copies that were needed and cannot be read: where each of them is now. Their sessions are not in the list. */
+  unread: string[];
+  /** Earlier copies that were needed and can be opened, but are damaged or from a newer version: where each of them is now. */
+  unusable: string[];
+  /** Copies that could not be read for a while and can be now: their sessions are back. The files are still there. */
+  recovered: string[];
+  /** off: nothing is written in this run, to protect the file · failing: writing was tried and did not work */
+  saving: 'on' | 'off' | 'failing';
+}
+
 const SCHEMA = 2;
 const FILE_NAME = 'switchboard.json';
 const WRITE_DELAY_MS = 250;
+/** In the names of copies: still to be read · sessions added to the list · content of no use. */
+const WAITING = '.bak-waiting-';
+const RESTORED = '.bak-restored-';
+const UNUSABLE = '.bak-unusable-';
 
 interface Disk {
   schema: number;
   prefs: Prefs;
   sessions: SavedSession[];
+  /**
+   * Names of waiting copies that are dealt with, though they may not have been renamed yet. Saved together with the
+   * sessions, so that each copy is added once only. Versions that do not know this field leave it out.
+   */
+  settledCopies?: string[];
 }
 
 function readJson(file: string): any {
@@ -33,10 +62,36 @@ function readJson(file: string): any {
   }
 }
 
-/** The state in `file`, or undefined when it is missing, damaged or of another schema. */
-function readDisk(file: string): Partial<Disk> | undefined {
-  const found = readJson(file);
-  return found?.schema === SCHEMA ? found : undefined;
+const READ_TRIES = 5;
+const READ_PAUSE_MS = 100;
+
+/**
+ * The state in `file`. Without one, `why` tells a file that is not there from one whose content is of no use
+ * and from one that cannot be read, which says nothing about its content. A virus scanner or a sync
+ * program may hold a file for a moment, so reading is tried a few times.
+ */
+function readDisk(file: string): { disk: Partial<Disk> } | { disk?: undefined; why: 'missing' | 'unusable' | 'unreadable' } {
+  let content = '';
+  for (let tries = 1; ; tries++) {
+    try {
+      content = fs.readFileSync(file, 'utf8');
+      break;
+    } catch (err: any) {
+      if (err?.code === 'ENOENT') return { why: 'missing' };
+      if (tries === READ_TRIES) {
+        console.error(`[vault] could not read ${path.basename(file)}`, err);
+        return { why: 'unreadable' };
+      }
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, READ_PAUSE_MS);
+    }
+  }
+  try {
+    const disk = JSON.parse(content);
+    if (disk?.schema === SCHEMA) return { disk };
+  } catch {
+    // damaged
+  }
+  return { why: 'unusable' };
 }
 
 const text = (value: unknown, fallback = '') => (typeof value === 'string' ? value : fallback);
@@ -45,15 +100,24 @@ const text = (value: unknown, fallback = '') => (typeof value === 'string' ? val
  * Preferences and the session list, kept in one JSON file inside the user-data folder.
  * Changes are written a moment later, in one go, through a temp file.
  *
- * A file that cannot be used (damaged, or written by a newer version) is set aside under another name
- * before anything is written, and the copy made at the last good start takes its place.
+ * A file that cannot be used (damaged, or written by a newer version) is copied to another name before
+ * anything is written, and the copy made at the last good start takes its place. When it cannot be copied, or
+ * cannot even be read, nothing is written at all: the file may hold more than we know.
+ * The copy of the last good start is replaced only by a state that was read successfully.
+ *
+ * When that copy is needed but of no use, it is renamed before anything is written, so that later starts do not
+ * replace it. When it could not even be read, every start tries it again, and adds its sessions once that works.
+ * A copy that cannot be renamed is left alone, and nothing is written.
  */
 export class Vault {
   private current: Prefs = structuredClone(DEFAULT_PREFS);
   private roster: SavedSession[] = [];
   private timer: NodeJS.Timeout | null = null;
-  private closed = false;
+  private sealed = false;
+  private settledCopies: string[] = [];
   private readonly file: string;
+  /** Set when the state file was of no use, or gone: the user should be told. */
+  readonly trouble: StateTrouble | null = null;
 
   /** @param olderFiles state files of earlier versions, tried in order when no current file exists */
   constructor(folder: string, olderFiles: string[] = []) {
@@ -62,29 +126,73 @@ export class Vault {
 
     const backup = `${this.file}.bak`;
     const found = readDisk(this.file);
-    if (found) {
-      this.adopt(found.prefs, found.sessions);
-      attempt('back up the state', () => fs.copyFileSync(this.file, backup));
-      return;
+    const earlier = found.disk ? found : readDisk(backup);
+    if (earlier.disk) this.adopt(earlier.disk.prefs, earlier.disk.sessions);
+    const { settledCopies } = earlier.disk ?? {};
+    if (Array.isArray(settledCopies)) this.settledCopies = settledCopies.filter((name) => typeof name === 'string');
+    if (found.disk) {
+      attempt('back up the state', () => {
+        // in two steps: on a full disk, copying would leave half a file where a good one was
+        fs.copyFileSync(this.file, `${backup}.part`);
+        fs.renameSync(`${backup}.part`, backup);
+      });
     }
-    if (fs.existsSync(this.file)) {
-      const aside = `${this.file}.unreadable-${Date.now()}`;
-      console.error(`[vault] ${FILE_NAME} cannot be used; keeping it as ${path.basename(aside)}`);
-      attempt('set the unusable state aside', () => fs.renameSync(this.file, aside));
-      const earlier = readDisk(backup);
-      if (earlier) {
-        this.adopt(earlier.prefs, earlier.sessions);
-        return;
+
+    const unread: string[] = [];
+    const unusable: string[] = [];
+    const recovered: string[] = [];
+    const settled: [copy: string, kind: string][] = [];
+    const before = this.settledCopies.length;
+    for (const copy of this.waitingCopies()) {
+      const read = readDisk(copy);
+      const done = this.settledCopies.includes(path.basename(copy));
+      if (!read.disk && read.why !== 'unusable') {
+        if (!done && read.why === 'unreadable') unread.push(copy);
+        continue;
       }
+      settled.push([copy, read.disk ? RESTORED : UNUSABLE]);
+      if (done) continue; // only the new name is missing
+      if (read.disk) this.merge(read.disk, recovered.length === 0);
+      (read.disk ? recovered : unusable).push(copy);
+      this.settledCopies.push(path.basename(copy));
     }
-    for (const candidate of olderFiles) {
+
+    let keptAs: string | null = null;
+    if (!found.disk) {
+      let exposed = false;
+      if (!earlier.disk && earlier.why !== 'missing') {
+        const closed = earlier.why === 'unreadable';
+        // an unreadable state file keeps this run from writing, so that the copy is safe where it is
+        const moved = found.why === 'unreadable' ? null : this.moveAside(backup, closed ? WAITING : UNUSABLE, Date.now());
+        exposed = !moved;
+        (closed ? unread : unusable).push(moved ?? backup);
+      }
+      if (found.why === 'unusable' && !exposed) keptAs = this.keepAside();
+      this.sealed = exposed || (found.why !== 'missing' && !keptAs);
+    }
+
+    let source = found.disk ? null : earlier.disk ? backup : (recovered[0] ?? null);
+    for (const candidate of found.disk || source || unread.length ? [] : olderFiles) {
       const old = readJson(candidate);
       if (!old) continue;
       const converted = convertV1(old);
       this.adopt(converted.prefs, converted.sessions);
-      this.writeNow();
+      source = candidate;
       break;
     }
+
+    const why = found.disk ? 'none' : found.why;
+    const told = (!found.disk && (found.why !== 'missing' || !!earlier.disk)) || unread.length + unusable.length + recovered.length > 0;
+    // at once: the next start must find this, not the unusable file again
+    const saved = !((told && !found.disk) || source || this.settledCopies.length > before) || attempt('save', () => this.writeNow());
+    for (const [copy, kind] of saved && !this.sealed ? settled : []) {
+      const moved = this.moveAside(copy, kind, Number(copy.slice(copy.lastIndexOf('-') + 1)) || Date.now());
+      if (!moved) continue;
+      this.settledCopies = this.settledCopies.filter((name) => name !== path.basename(copy));
+      for (const list of [recovered, unusable]) if (list.includes(copy)) list[list.indexOf(copy)] = moved;
+      if (source === copy) source = moved;
+    }
+    if (told) this.trouble = { file: this.file, why, keptAs, source, unread, unusable, recovered, saving: this.sealed ? 'off' : saved ? 'on' : 'failing' };
   }
 
   get prefs(): Prefs {
@@ -117,15 +225,16 @@ export class Vault {
   /** Write one last time. Later changes are ignored: by then another instance may own the file. */
   close() {
     attempt('save', () => this.writeNow());
-    this.closed = true;
+    this.sealed = true;
   }
 
   /** Write immediately. */
   writeNow() {
-    if (this.closed) return;
+    if (this.sealed) return;
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
     const disk: Disk = { schema: SCHEMA, prefs: this.current, sessions: this.roster };
+    if (this.settledCopies.length) disk.settledCopies = this.settledCopies;
     const scratch = `${this.file}.part`;
     // flush: otherwise a power cut can leave the new name pointing at an empty file
     fs.writeFileSync(scratch, JSON.stringify(disk, null, 2), { flush: true });
@@ -133,11 +242,62 @@ export class Vault {
   }
 
   private touch() {
-    if (this.closed) return;
+    if (this.sealed) return;
     this.timer ??= setTimeout(() => {
       this.timer = null;
       attempt('save', () => this.writeNow());
     }, WRITE_DELAY_MS);
+  }
+
+  /**
+   * The name of the copy, or null when none could be made. Renaming instead is no way out: with a full disk
+   * nothing could then be written in its place, and the next start would find no state file at all.
+   */
+  private keepAside(): string | null {
+    const aside = `${this.file}.unreadable-${Date.now()}`;
+    console.error(`[vault] ${FILE_NAME} cannot be used; keeping it as ${path.basename(aside)}`);
+    if (attempt('copy the unusable state', () => fs.copyFileSync(this.file, aside))) return aside;
+    attempt('remove half a copy', () => fs.rmSync(aside, { force: true }));
+    return null;
+  }
+
+  /** Copies that could not be read when they were needed, the latest first. */
+  private waitingCopies(): string[] {
+    const folder = path.dirname(this.file);
+    let names: string[] = [];
+    attempt('look for earlier copies', () => (names = fs.readdirSync(folder)));
+    return names
+      .filter((name) => name.startsWith(FILE_NAME + WAITING))
+      .sort()
+      .reverse()
+      .map((name) => path.join(folder, name));
+  }
+
+  /** Renaming works without reading, unlike copying. The new name, or null when that failed too. */
+  private moveAside(copy: string, kind: string, stamp: number): string | null {
+    const name = () => `${this.file}${kind}${stamp}`;
+    while (fs.existsSync(name()) || this.settledCopies.includes(path.basename(name()))) stamp++;
+    return attempt('rename an earlier copy', () => fs.renameSync(copy, name())) ? name() : null;
+  }
+
+  /** Add what an earlier copy has. Where both have a say, what is here now was chosen later and stays. */
+  private merge(copy: Partial<Disk>, takeLocale: boolean) {
+    const { current: now, roster } = this;
+    this.adopt(copy.prefs, copy.sessions);
+    const old = this.current;
+    const known = new Set(roster.map((s) => s.id));
+    this.roster = [...this.roster.filter((s) => !known.has(s.id)), ...roster];
+    const changed = Object.entries(now).filter(([name, value]) => !isDeepStrictEqual(value, DEFAULT_PREFS[name as keyof Prefs]));
+    this.current = {
+      ...old,
+      ...Object.fromEntries(changed),
+      // before the first copy is added it may be the system's, filled in for lack of one: not a choice
+      locale: (takeLocale && old.locale) || now.locale || old.locale,
+      userAgents: [...old.userAgents.filter((a) => !now.userAgents.some((b) => b.id === a.id)), ...now.userAgents],
+      stockTweaks: { ...old.stockTweaks, ...now.stockTweaks },
+      extraProjects: [...new Set([...old.extraProjects, ...now.extraProjects])],
+      sessionOrder: [...new Set([...old.sessionOrder, ...now.sessionOrder])],
+    };
   }
 
   private adopt(prefs: unknown, sessions: unknown) {
@@ -146,11 +306,13 @@ export class Vault {
   }
 }
 
-function attempt(what: string, work: () => void) {
+function attempt(what: string, work: () => void): boolean {
   try {
     work();
+    return true;
   } catch (err) {
     console.error(`[vault] could not ${what}`, err);
+    return false;
   }
 }
 
@@ -168,11 +330,19 @@ function overlay<T extends object>(defaults: T, given: unknown): T {
   return result;
 }
 
+/** An agent, or changes to one, without the fields of the wrong kind. */
+function soundAgent<T extends AgentTweak>(given: T): T {
+  const model: Record<string, unknown> = { ...CUSTOM_AGENT_TEMPLATE, id: '', label: '', exe: '' };
+  return Object.fromEntries(Object.entries(given).filter(([name, value]) => !(name in model) || kindOf(value) === kindOf(model[name]))) as T;
+}
+
 function soundPrefs(given: unknown): Prefs {
   const prefs = overlay(DEFAULT_PREFS, given);
   prefs.matrix = overlay(DEFAULT_PREFS.matrix, prefs.matrix);
   if (!VIEW_MODES.includes(prefs.view)) prefs.view = DEFAULT_PREFS.view;
-  prefs.userAgents = prefs.userAgents.filter((a) => a && typeof a.id === 'string' && typeof a.exe === 'string');
+  prefs.userAgents = prefs.userAgents.filter((a) => a && typeof a.id === 'string' && typeof a.exe === 'string').map(soundAgent);
+  const tweaks = Object.entries(prefs.stockTweaks).filter(([, tweak]) => kindOf(tweak) === 'object');
+  prefs.stockTweaks = Object.fromEntries(tweaks.map(([id, tweak]) => [id, soundAgent(tweak)]));
   prefs.extraProjects = prefs.extraProjects.filter((p) => typeof p === 'string');
   return prefs;
 }

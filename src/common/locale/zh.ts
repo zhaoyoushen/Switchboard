@@ -148,6 +148,51 @@ export const zh = {
     codex: 'npm i -g @openai/codex，然后运行一次 codex 登录',
   },
 
+  state: {
+    ok: '知道了',
+    restored: '已用较早的备份恢复会话和设置',
+    empty: '无法载入保存的会话和设置',
+    unsaved: '这次运行中的改动不会保存',
+    unread: '备份无法读取，里面的会话和设置没有载入',
+    unusable: '备份无法识别，里面的会话和设置没有找回',
+    recovered: '已找回备份里的会话和设置',
+    failing: '会话和设置暂时无法保存',
+    whyUnusable: '发生了什么：保存会话和设置的文件无法识别，可能已经损坏，也可能是由更新版本的 Switchboard 写入的。',
+    whyNotKept: '发生了什么：保存会话和设置的文件无法识别，也没能另存一份，可能是磁盘已满。',
+    whyMissing: '发生了什么：保存会话和设置的文件不见了。',
+    whyUnreadable: '发生了什么：保存会话和设置的文件打不开，可能正被其他程序占用，也可能没有读取权限。',
+    whyStillUnread: '发生了什么：之前会话文件用不了时，它的备份也无法读取；现在仍然无法读取。',
+    whyRecovered: '发生了什么：之前无法读取的备份，现在可以读取了。',
+    whyNowUnusable: '发生了什么：之前无法读取的备份现在可以打开了，但内容无法识别。',
+    effectRestored: '影响：这份备份之后新建的会话和改过的设置已经缺失。使用的备份是：\n{source}',
+    effectEmpty: '影响：没有可用的备份，所以会话列表是空的，设置也恢复成了默认值。',
+    effectUnread: '影响：备份里的会话暂时不在列表中。现在列表里的会话、之后新建的会话和改动的设置都会照常保存。',
+    effectUnusable: '影响：这份备份里的会话和设置不能自动找回。现在列表里的会话、之后新建的会话和改动的设置都会照常保存。',
+    effectUnsaved:
+      '影响：可以照常使用，但现在新建的会话和改动的设置，退出后都会丢失。这样做是为了保护已有的文件。排除问题并重新启动 Switchboard 后，就能正常保存。',
+    effectFailing:
+      '影响：写入磁盘失败，可能是磁盘已满。可以照常使用，Switchboard 会在有改动时和退出时再次尝试保存；如果仍然失败，这次新建的会话和改动的设置都会丢失。',
+    fromCopy: '现在显示的内容来自较早的备份：\n{source}',
+    fromNothing: '没有可用的备份，所以会话列表一开始是空的。',
+    fromUnread: '备份也无法读取，所以会话列表一开始是空的。',
+    fromUnusable: '备份也无法识别，所以会话列表一开始是空的。',
+    copyUnusable:
+      '无法识别的备份在这里，内容没有改动，可能已经损坏，也可能是由更新版本的 Switchboard 写入的：\n{paths}\n你可以做什么：如果用过更新的版本，请安装那个版本并退出 Switchboard，把 switchboard.json 移到别处，再把这份备份改名为 switchboard.json。',
+    unusableOnce: '这份备份会一直保留，不会再次提示，请记下它的位置。',
+    unusableKept: '这份备份会一直保留，请记下它的位置。它以后可能改名，但仍在同一个文件夹里。',
+    unusableHeld: '这份备份现在不能改名保留，可能正被其他程序占用。关闭那个程序，再重新启动 Switchboard，就能正常保存。',
+    copyUnread:
+      '无法读取的备份在这里，内容没有改动：\n{paths}\n你可以做什么：关闭可能占用它的程序，或恢复它的读取权限，再重新启动 Switchboard，里面的会话会自动加回列表。请不要删除它，除非确定不再需要里面的会话；移走或删除后，就不会再有这条提示。',
+    copyBack: '备份里的会话已加回列表，之后新建的会话也都还在。两边都改过的设置，以后来改的为准，界面语言除外。备份仍保留在这里，确认会话都在之后可以删除：\n{paths}',
+    copyBackFailing:
+      '备份里的会话已加回列表，之后新建的会话也都还在。两边都改过的设置，以后来改的为准，界面语言除外。先不要删除这份备份，腾出空间并保存成功后再删：\n{paths}',
+    copyBackUnsaved:
+      '备份里的会话已加回列表，之后新建的会话也都还在。两边都改过的设置，以后来改的为准，界面语言除外。先不要删除这份备份，排除问题、重新启动并保存成功后再删：\n{paths}',
+    keptAs: '原文件已另存为：\n{path}',
+    untouched: '原文件仍在原处，没有改动：\n{path}',
+    gone: '原文件已不在原来的位置：\n{path}',
+  },
+
   shell: {
     blockedTitle: '🟡 {name} 需要你处理',
     blockedBody: '等待回答或授权',
@@ -169,6 +214,7 @@ export const zh = {
     emptyDir: '（空）',
     notGit: '不是 git 仓库：{dir}',
     worktree: '创建 worktree 失败：{why}',
+    worktreeTaken: '{dir} 已经存在，但不是这个仓库的 worktree。请换一个会话名称。',
     dirGone: '工作目录不存在：{dir}',
     spawn: '无法启动 {name}（{exe}）：{why}',
   },

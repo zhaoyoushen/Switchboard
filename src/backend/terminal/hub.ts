@@ -27,6 +27,7 @@ export class SessionHub {
   /** Processes of closed sessions that are still winding down. */
   private readonly leaving = new Set<Promise<void>>();
   private readonly env: SessionEnv;
+  private closing = false;
 
   constructor(
     private readonly services: HubServices,
@@ -38,6 +39,8 @@ export class SessionHub {
       specFor: services.specFor,
       hookConfig: (id) => services.hooks.configFor(id),
       remember: (entry) => services.vault.putSession(entry),
+      tokenTaken: (token, exceptFor) =>
+        Array.from(this.live.values()).some(({ view }) => view.id !== exceptFor && view.resumeToken === token),
       onOutput: (id, data) => listener.output(id, data),
       onChange: (view, previous) => {
         listener.changed(view);
@@ -60,10 +63,21 @@ export class SessionHub {
 
   /** Bring back the sessions of the previous run, resuming their conversations where possible. */
   reopenSaved() {
-    for (const saved of this.services.vault.sessions) this.admit(saved).start();
+    for (const saved of this.services.vault.sessions) {
+      const session = this.admit(saved);
+      try {
+        session.start();
+      } catch (err) {
+        // one session that cannot start must not keep the others, or the app, from starting
+        console.error(`[hub] could not start ${saved.id}`, err);
+        session.failed(err);
+      }
+    }
   }
 
   open(agent: string, title: string, dir: string, extraArgs: string): SessionView {
+    // The app may quit while a worktree is being made: nobody would wait for, or remember, this agent.
+    if (this.closing) throw new Error('Switchboard is quitting');
     const saved: SavedSession = {
       id: crypto.randomUUID(),
       agent,
@@ -114,6 +128,7 @@ export class SessionHub {
 
   /** Stop every agent. Settles when all of them, including those closed a moment ago, are gone. */
   async closeAll() {
+    this.closing = true;
     await Promise.all([...this.leaving, ...Array.from(this.live.values(), (session) => session.close())]);
   }
 

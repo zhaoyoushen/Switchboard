@@ -111,7 +111,9 @@ export function wireIpc(ctx: IpcContext) {
   });
 }
 
-function launch(ctx: IpcContext, request: LaunchRequest): LaunchResult {
+const WORKTREE_FAULT = { 'not-a-repo': 'fault.notGit', 'folder-taken': 'fault.worktreeTaken', 'git-failed': 'fault.worktree' } as const;
+
+export async function launch(ctx: Pick<IpcContext, 'vault' | 'hub' | 'locale' | 'say'>, request: LaunchRequest): Promise<LaunchResult> {
   const { vault, hub, say } = ctx;
   const refuse = (reason: string): LaunchResult => ({ ok: false, reason });
   try {
@@ -128,16 +130,16 @@ function launch(ctx: IpcContext, request: LaunchRequest): LaunchResult {
     if (!dir || !fs.existsSync(dir)) return refuse(say('fault.noDir', { dir: dir || say('fault.emptyDir') }));
 
     const title = (request.title ?? '').trim() || say('session.defaultTitle', { n: hub.size + 1 });
-    vault.patchPrefs({ recentDir: dir, recentAgent: agent.id });
-
+    const recent = { recentDir: dir, recentAgent: agent.id };
     if (request.worktree) {
       try {
-        dir = worktreeFor(dir, title);
+        dir = await worktreeFor(dir, title);
       } catch (err) {
         if (!(err instanceof WorktreeError)) throw err;
-        return refuse(err.code === 'not-a-repo' ? say('fault.notGit', { dir: err.detail }) : say('fault.worktree', { why: err.detail }));
+        return refuse(say(WORKTREE_FAULT[err.code], { dir: err.detail, why: err.detail }));
       }
     }
+    vault.patchPrefs(recent);
     return { ok: true, session: hub.open(agent.id, title, dir, (request.extraArgs ?? '').trim()) };
   } catch (err: any) {
     return refuse(err?.message ?? String(err));

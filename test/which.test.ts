@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import { test, type TestContext } from 'node:test';
 import { forgetLocations, locate, needsCmdShell } from '../src/backend/agents/which';
 import { pretend, withEnv } from './platform';
@@ -61,4 +62,19 @@ test('windows: an app execution alias that cannot be stat\'ed still counts', (t)
   disk(t, {});
   t.mock.method(fs, 'lstatSync', () => ({ isDirectory: () => false }));
   assert.equal(locate('codex'), 'C:\\WindowsApps\\codex.exe');
+});
+
+test('a path from ~/ is looked for in the home folder', (t) => {
+  const home = t.mock.method(os, 'homedir', () => '/home/u');
+  pretend(t, 'linux');
+  withEnv(t, { PATH: '/a' });
+  disk(t, { '/home/u/bin/tool': true, '/a/~tool': true });
+  assert.equal(locate('~/bin/tool'), '/home/u/bin/tool');
+  assert.equal(locate('~/bin/absent'), '');
+  assert.equal(locate('~tool'), '/a/~tool'); // only ~/ stands for the home folder
+  pretend(t, 'win32');
+  home.mock.mockImplementation(() => 'C:\\Users\\u');
+  disk(t, { 'C:\\Users\\u\\bin\\tool.exe': false });
+  assert.equal(locate('~\\bin\\tool.exe'), 'C:\\Users\\u\\bin\\tool.exe');
+  assert.equal(locate('~/bin/tool.exe'), 'C:\\Users\\u\\bin\\tool.exe');
 });

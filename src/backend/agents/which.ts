@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 
 const FRESH_FOR_MS = 30_000;
@@ -54,8 +55,15 @@ function walkPath(program: string): string {
   return withExt('.exe') ?? withExt('.cmd', '.bat') ?? hits[0] ?? '';
 }
 
-/** Full path of a program given by name or absolute path; '' when it cannot be found. */
-export function locate(program: string): string {
+/** "~/bin/tool" as a shell would read it: there is no shell in between that does. */
+function expandHome(program: string): string {
+  const inHome = onWindows() ? /^~[\\/]/ : /^~\//;
+  return inHome.test(program) ? paths().join(os.homedir(), program.slice(2)) : program;
+}
+
+/** Full path of a program given by name or absolute path (or from ~/); '' when it cannot be found. */
+export function locate(given: string): string {
+  const program = expandHome(given);
   if (!program) return '';
   if (paths().isAbsolute(program)) return present(program) ? program : '';
   const known = remembered.get(program);

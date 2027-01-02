@@ -3,9 +3,12 @@ import path from 'node:path';
 import type { Feeds } from '../common/ipc';
 import { renderNote, type Locale, type TextKey, type Vars } from '../common/locale';
 import { isBusy, isCalm, type Phase, type SessionView } from '../common/model';
+import type { StateTrouble } from './state';
 import { disc, type Hue } from './trayIcon';
 
 const APP_NAME = 'Switchboard';
+/** A page that crashes again this soon after a reload is given a pause before the next one. */
+const CRASH_LOOP_MS = 10_000;
 
 export interface ShellServices {
   locale(): Locale;
@@ -27,6 +30,9 @@ export class Shell {
   private window: BrowserWindow | null = null;
   private tray: Tray | null = null;
   private leaving = false;
+  private asking = false;
+  /** Takes down what is still on the screen when the app quits. */
+  private readonly notices = new AbortController();
 
   constructor(private readonly services: ShellServices) {}
 
@@ -48,13 +54,63 @@ export class Shell {
   }
 
   dispose() {
+    this.notices.abort();
     this.tray?.destroy();
     this.tray = null;
   }
 
   push<K extends keyof Feeds>(name: K, ...args: Parameters<Feeds[K]>) {
     const window = this.window;
-    if (window && !window.isDestroyed()) window.webContents.send(name, ...args);
+    if (window && !window.isDestroyed() && !window.webContents.isCrashed()) window.webContents.send(name, ...args);
+  }
+
+  /**
+   * Say what became of the saved sessions and settings. The box belongs to no window: with a parent it would
+   * be modal, and the sessions could not be used while it is open.
+   */
+  tellStateTrouble({ file, why, keptAs, source, unread, unusable, recovered, saving }: StateTrouble) {
+    const { say } = this.services;
+    const sound = why === 'none';
+    /** The copy could not be renamed, or need not be. */
+    const inPlace = (copies: string[]) => copies.includes(`${file}.bak`);
+    const reason = {
+      unreadable: 'state.whyUnreadable',
+      missing: 'state.whyMissing',
+      unusable: keptAs || inPlace([...unread, ...unusable]) ? 'state.whyUnusable' : 'state.whyNotKept',
+      none: unread.length ? 'state.whyStillUnread' : recovered.length ? 'state.whyRecovered' : 'state.whyNowUnusable',
+    } as const;
+    const from = sound ? '' : source ? say('state.fromCopy', { source }) : say(unread.length ? 'state.fromUnread' : unusable.length ? 'state.fromUnusable' : 'state.fromNothing');
+    const outcome = {
+      on: source
+        ? [say('state.restored'), say('state.effectRestored', { source })]
+        : unread.length
+          ? [say('state.unread'), say('state.effectUnread')]
+          : recovered.length
+            ? [say('state.recovered'), '']
+            : sound
+              ? [say('state.unusable'), say('state.effectUnusable')]
+              : [say('state.empty'), say('state.effectEmpty')],
+      off: [say('state.unsaved'), `${say('state.effectUnsaved')}\n${from}`],
+      failing: [say('state.failing'), `${say('state.effectFailing')}\n${from}`.trim()],
+    };
+    const [message, effect] = outcome[saving];
+    const back = recovered.filter((copy) => copy !== source);
+    // until their sessions are saved, these copies may be the only place that has them
+    const copyBack = { on: 'state.copyBack', off: 'state.copyBackUnsaved', failing: 'state.copyBackFailing' } as const;
+    const kept = inPlace(unusable) ? 'state.unusableHeld' : saving === 'on' ? 'state.unusableOnce' : 'state.unusableKept';
+    const place = keptAs ? say('state.keptAs', { path: keptAs }) : say(why === 'missing' ? 'state.gone' : 'state.untouched', { path: file });
+    const detail = [
+      say(reason[why]),
+      effect,
+      back.length ? say(copyBack[saving], { paths: back.join('\n') }) : '',
+      unread.length ? say('state.copyUnread', { paths: unread.join('\n') }) : '',
+      unusable.length ? say('state.copyUnusable', { paths: unusable.join('\n') }) : '',
+      unusable.length && why !== 'unreadable' ? say(kept) : '',
+      sound ? '' : place,
+    ].filter(Boolean);
+    dialog
+      .showMessageBox({ type: 'warning', title: APP_NAME, message, detail: detail.join('\n\n'), buttons: [say('state.ok')], signal: this.notices.signal })
+      .catch((err) => console.error('[window] could not show a notice', err));
   }
 
   reveal() {
@@ -165,27 +221,50 @@ export class Shell {
 
     window.on('focus', () => window.flashFrame(false));
     window.on('close', (event) => {
-      if (this.leaving || this.confirmLeaving(window)) this.leaving = true;
-      else event.preventDefault();
+      const busy = this.leaving ? 0 : this.services.sessions().filter((view) => isBusy(view.phase)).length;
+      if (!busy) {
+        this.leaving = true;
+        return;
+      }
+      event.preventDefault();
+      if (!this.asking) void this.confirmLeaving(window, busy);
+    });
+
+    // The agents live in this process and carry on without the page: load it again, and it replays them.
+    let crashedAt = 0;
+    window.webContents.on('render-process-gone', (_event, details) => {
+      if (this.leaving || details.reason === 'clean-exit') return;
+      console.error(`[window] the page is gone (${details.reason}), loading it again`);
+      const pause = Date.now() - crashedAt < CRASH_LOOP_MS ? CRASH_LOOP_MS / 2 : 0;
+      crashedAt = Date.now() + pause;
+      setTimeout(() => {
+        if (!window.isDestroyed()) window.webContents.reload();
+      }, pause);
     });
     window.on('closed', () => {
       this.window = null;
     });
   }
 
-  private confirmLeaving(window: BrowserWindow): boolean {
-    const busy = this.services.sessions().filter((view) => isBusy(view.phase)).length;
-    if (!busy) return true;
+  /** Ask without blocking: the agents keep running, and their output and hooks arriving, meanwhile. */
+  private async confirmLeaving(window: BrowserWindow, busy: number) {
     const { say } = this.services;
-    const choice = dialog.showMessageBoxSync(window, {
-      type: 'warning',
-      title: APP_NAME,
-      message: say('shell.quitQuestion', { n: busy }),
-      detail: say('shell.quitDetail'),
-      buttons: [say('shell.quit'), say('shell.cancel')],
-      defaultId: 1,
-      cancelId: 1,
-    });
-    return choice === 0;
+    this.asking = true;
+    try {
+      const { response } = await dialog.showMessageBox(window, {
+        type: 'warning',
+        title: APP_NAME,
+        message: say('shell.quitQuestion', { n: busy }),
+        detail: say('shell.quitDetail'),
+        buttons: [say('shell.quit'), say('shell.cancel')],
+        defaultId: 1,
+        cancelId: 1,
+      });
+      if (response !== 0) return;
+      this.leaving = true;
+      if (!window.isDestroyed()) window.close();
+    } finally {
+      this.asking = false;
+    }
   }
 }

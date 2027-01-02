@@ -7,6 +7,7 @@ files:
   - dist/**
   - "!dist/**/*.map"
   - package.json
+afterPack: ./scripts/check-glibc.cjs    # Linux only: refuses files that need a newer glibc than Ubuntu 22.04
 asarUnpack:
   - node_modules/node-pty/**
 win:
@@ -34,7 +35,7 @@ linux:
   target:
     - target: AppImage
       arch: [x64]
-  files:                                # node-pty is compiled during npm install; leave out the other platforms
+  files:                                # node-pty is compiled by scripts/pty-linux.mjs; leave out the other platforms
     - "!node_modules/node-pty/prebuilds/**"
     - "!node_modules/node-pty/third_party/**"
     - "!node_modules/node-pty/build/Release/obj.target/**"

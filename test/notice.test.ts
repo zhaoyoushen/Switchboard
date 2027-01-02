@@ -1,0 +1,117 @@
+import assert from 'node:assert/strict';
+import Module from 'node:module';
+import { test } from 'node:test';
+import type * as ShellModule from '../src/backend/shell';
+import type { StateTrouble } from '../src/backend/state';
+import { translate } from '../src/common/locale';
+
+const boxes: any[] = [];
+const loader = Module as unknown as { _load(request: string, ...rest: unknown[]): unknown };
+const load = loader._load;
+loader._load = function (this: unknown, request: string, ...rest: unknown[]) {
+  if (request !== 'electron') return load.call(this, request, ...rest);
+  return { dialog: { showMessageBox: (...args: unknown[]) => (boxes.push(args), new Promise(() => {})) } };
+};
+const { Shell }: typeof ShellModule = require('../src/backend/shell');
+
+const file = '/data/switchboard.json';
+const keptAs = `${file}.unreadable-17`;
+const source = `${file}.bak`;
+const waiting = `${file}.bak-waiting-18`;
+const restored = `${file}.bak-restored-18`;
+const broken = `${file}.bak-unusable-18`;
+const none = { unread: [], unusable: [], recovered: [] };
+const cases: [what: string, trouble: StateTrouble, zh: RegExp[], en: RegExp[]][] = [
+  ['restored', { file, why: 'unusable', keptAs, source, saving: 'on', ...none }, [/较早的备份恢复/, /无法识别/, /已经缺失/, /另存为/], [/restored from an earlier copy/, /could not be understood/, /are missing/, /was kept as/]],
+  ['no copy', { file, why: 'unusable', keptAs, source: null, saving: 'on', ...none }, [/无法载入/, /没有可用的备份.*空的/, /另存为/], [/could not be loaded/, /no earlier copy.*empty/, /was kept as/]],
+  ['unreadable', { file, why: 'unreadable', keptAs: null, source, saving: 'off', ...none }, [/不会保存/, /打不开/, /都会丢失/, /仍在原处，没有改动/], [/will not be saved/, /could not be opened/, /will be gone/, /has not been changed/]],
+  ['not kept, no copy', { file, why: 'unusable', keptAs: null, source: null, saving: 'off', ...none }, [/不会保存/, /没能另存/, /一开始是空的/, /仍在原处/], [/will not be saved/, /could not be copied/, /starts out empty/, /still in its place/]],
+  ['cannot be written', { file, why: 'unusable', keptAs, source, saving: 'failing', ...none }, [/暂时无法保存/, /写入磁盘失败/, /再次尝试/, /另存为/], [/cannot be saved right now/, /writing to the disk failed/, /try again/, /was kept as/]],
+  ['gone', { file, why: 'missing', keptAs: null, source, saving: 'on', ...none }, [/较早的备份恢复/, /不见了/, /已经缺失/, /已不在原来的位置/], [/restored from an earlier copy/, /is gone/, /are missing/, /no longer in its place/]],
+  ['copy unread, renamed', { file, why: 'unusable', keptAs, source: null, saving: 'on', unread: [waiting], unusable: [], recovered: [] }, [/备份无法读取/, /无法识别/, /暂时不在列表中/, /照常保存/, /内容没有改动/, /你可以做什么/, /另存为/], [/could not be read/, /could not be understood/, /missing from the list for now/, /saved as usual/, /has not been changed/, /What you can do/, /was kept as/]],
+  ['gone, copy unread, renamed', { file, why: 'missing', keptAs: null, source: null, saving: 'on', unread: [waiting], unusable: [], recovered: [] }, [/备份无法读取/, /不见了/, /你可以做什么/, /已不在原来的位置/], [/could not be read/, /is gone/, /What you can do/, /no longer in its place/]],
+  ['copy unread, in its place', { file, why: 'unusable', keptAs: null, source: null, saving: 'off', unread: [source], unusable: [], recovered: [] }, [/不会保存/, /无法识别/, /都会丢失/, /备份也无法读取.*空的/, /你可以做什么/, /仍在原处/], [/will not be saved/, /could not be understood/, /will be gone/, /could not be read either.*empty/, /What you can do/, /still in its place/]],
+  ['neither can be read', { file, why: 'unreadable', keptAs: null, source: null, saving: 'off', unread: [source], unusable: [], recovered: [] }, [/不会保存/, /打不开/, /备份也无法读取/, /你可以做什么/], [/will not be saved/, /could not be opened/, /could not be read either/, /What you can do/]],
+  ['copy still unread', { file, why: 'none', keptAs: null, source: null, saving: 'on', unread: [waiting], unusable: [], recovered: [] }, [/备份无法读取/, /仍然无法读取/, /照常保存/, /你可以做什么/], [/could not be read/, /still cannot be read/, /saved as usual/, /What you can do/]],
+  ['copy read again', { file, why: 'none', keptAs: null, source: null, saving: 'on', unread: [], unusable: [], recovered: [restored] }, [/已找回/, /现在可以读取了/, /已加回列表/, /新建的会话也都还在/], [/are back/, /can be read again/, /added back to the list/, /still there/]],
+  ['copy of no use, renamed', { file, why: 'missing', keptAs: null, source: null, saving: 'on', unread: [], unusable: [broken], recovered: [] }, [/无法载入/, /不见了/, /没有可用的备份.*空的/, /无法识别的备份在这里，内容没有改动/, /你可以做什么/, /不会再次提示/], [/could not be loaded/, /is gone/, /no earlier copy.*empty/, /has not been changed/, /What you can do/, /not be told again/]],
+  ['copy of no use, in its place', { file, why: 'unusable', keptAs: null, source: null, saving: 'off', unread: [], unusable: [source], recovered: [] }, [/不会保存/, /可能已经损坏/, /都会丢失/, /备份也无法识别.*空的/, /不能改名保留/, /仍在原处/], [/will not be saved/, /may be damaged/, /will be gone/, /could not be understood either.*empty/, /could not be renamed/, /still in its place/]],
+  ['state file unreadable, copy of no use', { file, why: 'unreadable', keptAs: null, source: null, saving: 'off', unread: [], unusable: [source], recovered: [] }, [/不会保存/, /打不开/, /备份也无法识别/], [/will not be saved/, /could not be opened/, /could not be understood either/]],
+  ['copy opened at last, of no use', { file, why: 'none', keptAs: null, source: null, saving: 'on', unread: [], unusable: [broken], recovered: [] }, [/备份无法识别/, /现在可以打开了/, /不能自动找回/, /照常保存/, /不会再次提示/], [/could not be understood/, /can be opened now/, /cannot be brought back automatically/, /saved as usual/, /not be told again/]],
+  ['renamed, state file not kept', { file, why: 'unusable', keptAs: null, source: null, saving: 'off', unread: [waiting], unusable: [], recovered: [] }, [/没能另存/, /备份也无法读取/], [/could not be copied/, /could not be read either/]],
+];
+
+for (const [what, trouble, zh, en] of cases) {
+  for (const [locale, expected] of [['zh', zh], ['en', en]] as const) {
+    test(`the message says what happened, what it means and where the file is: ${what}, ${locale}`, () => {
+      const shell = new Shell({ locale: () => locale, say: (key, vars) => translate(locale, key, vars), alertsOn: () => false, sessions: () => [] });
+      shell.tellStateTrouble(trouble);
+      const [{ message, detail, signal }] = boxes.at(-1);
+      const text = `${message}\n${detail}`;
+      for (const part of expected) assert.match(text, part);
+      const lines = text.split('\n');
+      if (trouble.saving === 'failing') assert.doesNotMatch(message, /恢复|restored/);
+      // whole paths, each on a line of its own
+      assert.equal(lines.includes(trouble.keptAs ?? trouble.file), trouble.why !== 'none');
+      for (const copy of [...trouble.unread, ...trouble.unusable, ...trouble.recovered]) assert.ok(lines.includes(copy));
+      assert.equal(lines.includes(source), trouble.source !== null || [...trouble.unread, ...trouble.unusable].includes(source));
+      if (!trouble.unread.length) assert.doesNotMatch(text, /读取权限，再|permission to read it, then/); // no use for a file that can be read
+      assert.doesNotMatch(text, /[{}…]|如果有|if there/);
+      shell.dispose();
+      assert.equal(signal.aborted, true);
+    });
+  }
+}
+
+// Every mix of what can have happened to the state file and to earlier copies, with each way of saving.
+const mixes: Omit<StateTrouble, 'saving'>[] = [];
+const recoveredMixes = [[], [restored], [restored, waiting]];
+for (const why of ['none', 'missing', 'unusable', 'unreadable'] as const)
+  for (const recovered of recoveredMixes)
+    for (const from of why === 'none' ? [null] : [null, source, ...recovered.slice(0, 1)])
+      for (const unread of [[], [`${file}.bak-waiting-20`], [source]])
+        for (const unusable of [[], [broken], [broken, `${file}.bak-unusable-21`], [source]])
+          for (const kept of why === 'unusable' ? [keptAs, null] : [null]) mixes.push({ file, why, keptAs: kept, source: from, unread, unusable, recovered });
+
+const wording = {
+  zh: {
+    mayDelete: '确认会话都在之后可以删除：',
+    notYet: { failing: '先不要删除这份备份，腾出空间并保存成功后再删：', off: '先不要删除这份备份，排除问题、重新启动并保存成功后再删：' },
+    permission: /可以(放心)?删/,
+    once: /不会再次提示/,
+  },
+  en: {
+    mayDelete: 'The copy is still here; you can delete it once you have checked your sessions:',
+    notYet: {
+      failing: 'Do not delete this copy yet. Free up disk space first, and delete it only after saving has worked:',
+      off: 'Do not delete this copy yet. Fix the problem and restart Switchboard first, and delete it only after saving has worked:',
+    },
+    permission: /(can|may) (now |safely )?delete/i,
+    once: /not be told again/,
+  },
+};
+
+for (const locale of ['zh', 'en'] as const) {
+  for (const saving of ['on', 'failing', 'off'] as const) {
+    test(`a copy may be deleted only once its sessions are saved: ${saving}, ${locale}`, () => {
+      const { mayDelete, notYet, permission, once } = wording[locale];
+      const shell = new Shell({ locale: () => locale, say: (key, vars) => translate(locale, key, vars), alertsOn: () => false, sessions: () => [] });
+      for (const mix of mixes) {
+        shell.tellStateTrouble({ ...mix, saving });
+        const { message, detail } = boxes.at(-1)[0];
+        const text = `${message}\n${detail}`;
+        const back = mix.recovered.some((copy) => copy !== mix.source);
+        const what = JSON.stringify({ ...mix, saving });
+        assert.equal(text.includes(mayDelete), back && saving === 'on', what);
+        if (saving !== 'on') {
+          assert.doesNotMatch(text, permission, what);
+          assert.equal(text.includes(notYet[saving]), back, what);
+        }
+        // otherwise it may be told of again at the next start
+        assert.equal(once.test(text), saving === 'on' && mix.why !== 'unreadable' && mix.unusable.length > 0 && !mix.unusable.includes(source), what);
+        assert.doesNotMatch(text, /[{}]/, what);
+      }
+      shell.dispose();
+    });
+  }
+}

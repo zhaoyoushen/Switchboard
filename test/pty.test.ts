@@ -20,6 +20,7 @@ function realSession(script: string, exe = process.execPath) {
     say: (key) => key,
     specFor: () => spec,
     hookConfig: () => '',
+    tokenTaken: () => false,
     remember: () => {},
     onOutput: (_id, data) => {
       output += data;
