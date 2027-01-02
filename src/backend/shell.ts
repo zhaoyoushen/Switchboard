@@ -91,29 +91,47 @@ export class Shell {
     this.push('notice.changed', this.notices());
   }
 
-  private wordingOf({ file, why, keptAs, source, unreadCopy, saving }: StateTrouble): Omit<Notice, 'id'> {
+  private wordingOf({ file, why, keptAs, source, unread, unusable, recovered, saving }: StateTrouble): Omit<Notice, 'id'> {
     const { say } = this.services;
+    const sound = why === 'none' || why === 'unwritable';
+    /** The copy could not be renamed, or need not be. */
+    const inPlace = (copies: string[]) => copies.includes(`${file}.bak`);
     const reason = {
       unreadable: 'state.whyUnreadable',
       missing: 'state.whyMissing',
-      unusable: keptAs || unreadCopy ? 'state.whyUnusable' : 'state.whyNotKept',
+      unusable: keptAs || inPlace([...unread, ...unusable]) ? 'state.whyUnusable' : 'state.whyNotKept',
       unwritable: 'state.whyUnwritable',
+      none: unread.length ? 'state.whyStillUnread' : recovered.length ? 'state.whyRecovered' : 'state.whyNowUnusable',
     } as const;
-    const from = unreadCopy
-      ? say('state.fromUnread', { path: unreadCopy })
-      : why === 'unwritable' // what is shown did come from the file
-        ? ''
-        : source
-          ? say('state.fromCopy', { source })
-          : say('state.fromNothing');
+    // with a sound file, what is shown did come from it
+    const from = sound ? '' : source ? say('state.fromCopy', { source }) : say(unread.length ? 'state.fromUnread' : unusable.length ? 'state.fromUnusable' : 'state.fromNothing');
     const outcome = {
-      on: [say(source ? 'state.restored' : 'state.empty'), source ? say('state.effectRestored', { source }) : say('state.effectEmpty')],
+      on: source
+        ? [say('state.restored'), say('state.effectRestored', { source })]
+        : unread.length
+          ? [say('state.unread'), say('state.effectUnread')]
+          : recovered.length
+            ? [say('state.recovered'), '']
+            : sound
+              ? [say('state.unusable'), say('state.effectUnusable')]
+              : [say('state.empty'), say('state.effectEmpty')],
       off: [say('state.unsaved'), `${say('state.effectUnsaved')}\n${from}`],
       failing: [say('state.failing'), `${say('state.effectFailing')}\n${from}`.trim()],
     };
     const [message, effect] = outcome[saving];
+    const back = recovered.filter((copy) => copy !== source);
     const place = keptAs ? say('state.keptAs', { path: keptAs }) : say(why === 'missing' ? 'state.gone' : 'state.untouched', { path: file });
-    return { message, detail: [say(reason[why]), effect, place].join('\n\n') };
+    const detail = [
+      say(reason[why]),
+      effect,
+      back.length ? say('state.copyBack', { paths: back.join('\n') }) : '',
+      unread.length ? say('state.copyUnread', { paths: unread.join('\n') }) : '',
+      unusable.length ? say('state.copyUnusable', { paths: unusable.join('\n') }) : '',
+      unusable.length && why !== 'unreadable' && inPlace(unusable) ? say('state.unusableHeld') : '',
+      unusable.length && saving === 'on' ? say('state.unusableOnce') : '', // else that it was told cannot be saved
+      why === 'none' ? '' : place,
+    ].filter(Boolean);
+    return { message, detail: detail.join('\n\n') };
   }
 
   /** What confirm() does in a page, with buttons in the language of the app. One question at a time. */
