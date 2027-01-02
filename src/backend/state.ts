@@ -118,7 +118,8 @@ const text = (value: unknown, fallback = '') => (typeof value === 'string' ? val
  * A file that cannot be used (damaged, or written by a newer version) is copied to another name before
  * anything is written, and the copy made at the last good start takes its place. When it cannot be copied, or
  * cannot even be read, nothing is written at all: the file may hold more than we know.
- * The copy of the last good start is replaced only by a state that was read successfully.
+ * The copy of the last good start is replaced only by a state that was read successfully, and once more when sessions
+ * of an earlier copy were added to that and saved.
  *
  * When that copy is needed but of no use, it is renamed before anything is written, so that later starts do not
  * replace it, and the user is told where it is until told() says that they were. When it could not even be read, every start tries it again, and adds its sessions once that works.
@@ -131,6 +132,8 @@ export class Vault {
   private sealed = false;
   private settledCopies: string[] = [];
   private localeFrom = 0;
+  /** Sessions were added from an earlier copy, and the copy of the last good start does not have them yet. */
+  private backupDue = false;
   private readonly file: string;
   /** Set when the state file was of no use, or gone: the user should be told. */
   readonly trouble: StateTrouble | null = null;
@@ -153,13 +156,7 @@ export class Vault {
       const gone = (name: string) => name.startsWith(FILE_NAME + UNUSABLE) && !fs.existsSync(path.join(folder, name));
       this.settledCopies = settledCopies.filter((name) => typeof name === 'string' && !gone(name));
     }
-    if (found.disk) {
-      attempt('back up the state', () => {
-        // in two steps: on a full disk, copying would leave half a file where a good one was
-        fs.copyFileSync(this.file, `${backup}.part`);
-        fs.renameSync(`${backup}.part`, backup);
-      });
-    }
+    if (found.disk) this.backUp();
 
     const unread: string[] = [];
     const unusable: string[] = [];
@@ -178,6 +175,7 @@ export class Vault {
       (read.disk ? recovered : unusable).push(copy);
       if (!read.disk) continue; // settled once the user knows
       this.merge(read.disk, stampOf(copy));
+      this.backupDue = true;
       this.settledCopies.push(path.basename(copy));
     }
 
@@ -286,6 +284,17 @@ export class Vault {
     // flush: otherwise a power cut can leave the new name pointing at an empty file
     fs.writeFileSync(scratch, JSON.stringify(disk, null, 2), { flush: true });
     fs.renameSync(scratch, this.file);
+    if (this.backupDue) this.backupDue = !this.backUp();
+  }
+
+  /** Make the state file the copy of the last good start. */
+  private backUp(): boolean {
+    const backup = `${this.file}.bak`;
+    return attempt('back up the state', () => {
+      // in two steps: on a full disk, copying would leave half a file where a good one was
+      fs.copyFileSync(this.file, `${backup}.part`);
+      fs.renameSync(`${backup}.part`, backup);
+    });
   }
 
   private touch(delay = WRITE_DELAY_MS) {

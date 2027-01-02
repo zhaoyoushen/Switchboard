@@ -680,3 +680,54 @@ test('D29: an empty list of sessions is a sound one', (t) => {
   assert.deepEqual([vault.trouble, ids(vault)], [null, []]);
   vault.close();
 });
+
+test('D28: sessions that were added from a copy are in the copy of the last good start at once', (t) => {
+  const { dir, file } = folder(t);
+  fs.writeFileSync(file, withSessions('new'));
+  fs.writeFileSync(`${file}.bak-waiting-1`, withSessions('s1', 's2'));
+  const vault = new Vault(dir);
+  assert.deepEqual(ids(vault), ['s1', 's2', 'new']);
+  vault.close();
+  fs.writeFileSync(file, '{bad');
+  fs.rmSync(`${file}.bak-restored-1`); // as the notice allows
+  const next = new Vault(dir);
+  assert.deepEqual([next.trouble?.source, ids(next)], [`${file}.bak`, ['s1', 's2', 'new']]);
+  next.close();
+});
+
+for (const step of ['copyFileSync', 'renameSync'] as const) {
+  test(`D28: the earlier copy stays when it cannot be replaced (${step}), and is replaced with the next change`, (t) => {
+    const { dir, file } = folder(t);
+    const backup = `${file}.bak`;
+    fs.writeFileSync(file, '{bad');
+    fs.writeFileSync(backup, withSessions('new'));
+    fs.writeFileSync(`${file}.bak-waiting-1`, withSessions('s1'));
+    const broken = failing(t, step, 'ENOSPC', (args) => args.includes(`${backup}.part`));
+    const vault = new Vault(dir);
+    assert.deepEqual([ids(vault), vault.trouble?.saving], [['s1', 'new'], 'on'], 'the state itself is saved');
+    assert.equal(fs.readFileSync(backup, 'utf8'), withSessions('new'));
+    assert.ok(fs.existsSync(`${file}.bak-restored-1`));
+    broken.mock.restore();
+    vault.patchPrefs({ termFontPx: 20 });
+    vault.writeNow();
+    assert.deepEqual(JSON.parse(fs.readFileSync(backup, 'utf8')).sessions.map((s: SavedSession) => s.id), ['s1', 'new']);
+    const once = fs.readFileSync(backup, 'utf8');
+    vault.patchPrefs({ termFontPx: 21 });
+    vault.close();
+    assert.equal(fs.readFileSync(backup, 'utf8'), once, 'otherwise it is from the start');
+  });
+}
+
+test('D28: when the added sessions could be saved only later, the copy follows then', (t) => {
+  const { dir, file } = folder(t);
+  fs.writeFileSync(file, withSessions('new'));
+  fs.writeFileSync(`${file}.bak-waiting-1`, withSessions('s1'));
+  const full = failing(t, 'writeFileSync', 'ENOSPC', () => true);
+  const vault = new Vault(dir);
+  assert.equal(vault.trouble?.saving, 'failing');
+  assert.equal(fs.readFileSync(`${file}.bak`, 'utf8'), withSessions('new'));
+  full.mock.restore();
+  vault.writeNow();
+  assert.deepEqual(JSON.parse(fs.readFileSync(`${file}.bak`, 'utf8')).sessions.map((s: SavedSession) => s.id), ['s1', 'new']);
+  vault.close();
+});
