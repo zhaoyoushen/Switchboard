@@ -12,6 +12,7 @@
       No wording lives in this file. Elements name a text key instead:
         data-t       → text          data-t-rich → text with a little markup
         data-t-tip   → tooltip       data-t-hint → placeholder
+        data-t-label → name for screen readers
     -->
     <aside id="rail">
       <div class="brand"><i class="brand-mark"></i>Switchboard <span class="brand-sub" data-t="app.tagline"></span></div>
@@ -157,7 +158,7 @@
     </dialog>
 
     <!-- Skills & plugins -->
-    <dialog id="ext-dlg">
+    <dialog id="ext-dlg" data-t-label="ext.heading">
       <div class="ext-top">
         <h3 data-t="ext.heading"></h3>
         <div class="toggle-group" id="ext-tabs">
@@ -185,9 +186,10 @@
             </select>
           </span>
           <span class="pill" id="skill-chip" hidden><span id="skill-chip-text"></span><button type="button" id="skill-chip-clear" data-t-tip="ext.clearChip">✕</button></span>
-          <span class="grow"></span>
-          <span class="faint cli-line"></span>
-          <button type="button" id="skill-add-project" data-t="ext.addProject" data-t-tip="ext.addProjectTip"></button>
+          <span class="ext-side flexible">
+            <span class="faint cli-line"></span>
+            <button type="button" id="skill-add-project" data-t="ext.addProject" data-t-tip="ext.addProjectTip"></button>
+          </span>
         </div>
         <div class="ext-rows" id="skill-rows"></div>
       </section>
@@ -204,9 +206,10 @@
             </select>
           </span>
           <span class="faint" id="plugin-tally"></span>
-          <span class="grow"></span>
-          <span class="faint cli-line"></span>
-          <button type="button" id="plugin-to-market" data-t="ext.toMarket"></button>
+          <span class="ext-side flexible">
+            <span class="faint cli-line"></span>
+            <button type="button" id="plugin-to-market" data-t="ext.toMarket"></button>
+          </span>
         </div>
         <div class="ext-rows" id="plugin-rows"></div>
       </section>
@@ -230,14 +233,15 @@
           </span>
           <span class="field" id="market-project-box" hidden><span data-t="ext.project"></span><select id="market-project"></select></span>
           <button type="button" id="market-add-official" hidden data-t="ext.addOfficial" data-t-tip="ext.addOfficialTip"></button>
-          <span class="grow"></span>
-          <span class="faint" id="market-range"></span>
-          <span class="pager" id="market-pager" hidden>
-            <button type="button" id="market-prev" data-t-tip="ext.prev">‹</button>
-            <span class="faint" id="market-page"></span>
-            <button type="button" id="market-next" data-t-tip="ext.next">›</button>
+          <span class="ext-side">
+            <span class="faint" id="market-range"></span>
+            <span class="pager" id="market-pager" hidden>
+              <button type="button" id="market-prev" data-t-tip="ext.prev">‹</button>
+              <span class="faint" id="market-page"></span>
+              <button type="button" id="market-next" data-t-tip="ext.next">›</button>
+            </span>
+            <button type="button" id="market-sync" data-t="ext.syncMarkets" data-t-tip="ext.syncMarketsTip"></button>
           </span>
-          <button type="button" id="market-sync" data-t="ext.syncMarkets" data-t-tip="ext.syncMarketsTip"></button>
         </div>
         <div class="ext-rows" id="market-rows"></div>
       </section>

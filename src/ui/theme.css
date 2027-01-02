@@ -1050,9 +1050,20 @@ dialog td:first-child {
   margin: 0;
 }
 
-#ext-search {
-  width: 280px;
+.ext-top > :is(h3, .toggle-group, button) {
+  flex: none;
+  white-space: nowrap;
+}
+
+.ext-top > #ext-search {
+  flex: 1 1 280px;
+  min-width: 120px;
+  max-width: 280px;
   padding: 5px 8px;
+}
+
+.ext-top > .grow {
+  flex: 1 1 0;
 }
 
 .ext-page {
@@ -1062,18 +1073,53 @@ dialog td:first-child {
   min-height: 0;
 }
 
+/* Takes a second line when there is not enough room. */
 .ext-tools {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: 6px 10px;
   min-height: 28px;
   margin-bottom: 8px;
   font-size: 12px;
 }
 
+.ext-tools .field {
+  min-width: 0;
+}
+
+.ext-tools .field > span {
+  flex: none;
+}
+
 .ext-tools select {
-  max-width: 320px;
+  min-width: 96px;
+  max-width: 160px;
   padding: 3px 6px;
+  text-overflow: ellipsis;
+}
+
+#market-reach {
+  max-width: 220px;
+}
+
+#market-project {
+  max-width: 200px;
+}
+
+/* What belongs to the right moves to the second line as a whole. */
+.ext-side {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-left: auto;
+}
+
+.ext-side.flexible {
+  flex: 1 1 240px;
+  min-width: 0;
 }
 
 .ext-tools button {
@@ -1090,6 +1136,18 @@ dialog td:first-child {
 
 .ext-tools .cli-line {
   max-width: 380px;
+}
+
+@media (width < 900px) {
+  #market-range {
+    display: none;
+  }
+}
+
+@media (width < 720px) {
+  .ext-top h3 {
+    display: none;
+  }
 }
 
 .cli-line.warn {
@@ -1261,6 +1319,14 @@ dialog td:first-child {
   display: flex;
   align-items: center;
   gap: 4px;
+}
+
+/* A plugin has the most buttons: in a small window they get a line of their own. */
+@media (width < 760px) {
+  .row.plugin .row-acts {
+    grid-column: 1 / -1;
+    justify-self: end;
+  }
 }
 
 .row-acts button {

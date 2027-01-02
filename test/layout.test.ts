@@ -50,6 +50,9 @@ function style(selector: string, { window = 1400, tile = 1000 } = {}): Record<st
 
 const shown = (selector: string, size: { window?: number; tile?: number }) => style(selector, size).display !== 'none';
 
+/** The markup of one dialog. */
+const dialog = (id: string) => new RegExp(`<dialog id="${id}"[\\s\\S]*?</dialog>`).exec(PAGE)![0];
+
 test('D11: a long session name is cut short; the state and the buttons keep their room', () => {
   const name = style('.tile-name');
   assert.equal(name.overflow, 'hidden');
@@ -96,4 +99,17 @@ test('D13: the bar stays on one line, and only the note about the filter gives w
   assert.deepEqual(at(800), [false, true, false]);
   assert.deepEqual(at(640), [false, false, false]);
   for (const view of ['rows', 'matrix', 'fit']) assert.match(PAGE, new RegExp(`<button data-view="${view}">\\S<span data-t=`), 'the sign stays');
+});
+
+test('D14: the tools of the skills panel take a second line instead of running out of it', () => {
+  assert.equal(style('.ext-tools')['flex-wrap'], 'wrap');
+  assert.equal(style('.ext-side').flex, 'none');
+  assert.match(style('.ext-top > #ext-search').flex, /^1 1 /);
+  assert.ok(Number.parseInt(style('.ext-tools select')['max-width']) <= 160);
+  assert.deepEqual([1400, 640].map((window) => shown('.ext-top h3', { window })), [true, false]);
+  assert.match(dialog('ext-dlg'), /^<dialog id="ext-dlg" data-t-label="ext.heading">/, 'named even without its heading');
+  assert.deepEqual([1400, 640].map((window) => shown('#market-range', { window })), [true, false]);
+  assert.equal(style('.row.plugin .row-acts', { window: 640 })['grid-column'], '1 / -1');
+  const side = /<span class="ext-side">([\s\S]*?)<\/div>/.exec(dialog('ext-dlg'))![1];
+  for (const id of ['market-range', 'market-pager', 'market-sync']) assert.ok(side.includes(`id="${id}"`), id);
 });
