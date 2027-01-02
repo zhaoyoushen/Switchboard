@@ -37,6 +37,7 @@ export const zh = {
     settings: '⚙ 设置',
     settingsHeading: '设置',
     agentsTip: '管理 Agent（Claude / Codex / 自定义命令）',
+    help: '快捷键',
     helpTip: '快捷键',
     localeTip: '界面语言',
   },

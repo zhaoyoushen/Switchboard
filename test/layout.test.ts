@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { en } from '../src/common/locale/en';
+import { zh } from '../src/common/locale/zh';
 
 /**
  * What the style sheet and the page say about small windows. This is no browser: it reads the rules that
@@ -112,4 +114,10 @@ test('D14: the tools of the skills panel take a second line instead of running o
   assert.equal(style('.row.plugin .row-acts', { window: 640 })['grid-column'], '1 / -1');
   const side = /<span class="ext-side">([\s\S]*?)<\/div>/.exec(dialog('ext-dlg'))![1];
   for (const id of ['market-range', 'market-pager', 'market-sync']) assert.ok(side.includes(`id="${id}"`), id);
+});
+
+test('D16: the button for the shortcuts has a short name', () => {
+  assert.equal(zh.toolbar.help, '快捷键');
+  assert.equal(en.toolbar.help, 'Shortcuts');
+  assert.match(PAGE, /id="open-help"[^>]*>[^<]*<span data-t="toolbar.help">/);
 });

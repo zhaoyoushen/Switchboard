@@ -37,6 +37,7 @@ export const en: Wording = {
     settings: '⚙ Settings',
     settingsHeading: 'Settings',
     agentsTip: 'Manage agents (Claude / Codex / custom commands)',
+    help: 'Shortcuts',
     helpTip: 'Keyboard shortcuts',
     localeTip: 'Language',
   },
