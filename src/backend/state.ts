@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
+import { mergeTweaks } from './agents/catalog';
 import { CUSTOM_AGENT_TEMPLATE, DEFAULT_PREFS, VIEW_MODES, type AgentSpec, type AgentTweak, type DetectorKind, type Prefs, type ViewMode } from '../common/model';
 
 /** What is remembered about a session between runs. */
@@ -359,14 +360,16 @@ export class Vault {
     if (takeLocale) this.localeFrom = stamp;
     const known = new Set(roster.map((s) => s.id));
     this.roster = [...this.roster.filter((s) => !known.has(s.id)), ...roster];
-    const changed = Object.entries(now).filter(([name, value]) => !isDeepStrictEqual(value, DEFAULT_PREFS[name as keyof Prefs]));
+    const changes = <T extends object>(values: T, defaults: T) =>
+      Object.fromEntries(Object.entries(values).filter(([name, value]) => !isDeepStrictEqual(value, defaults[name as keyof T])));
     this.current = {
       ...old,
-      ...Object.fromEntries(changed),
+      ...changes(now, DEFAULT_PREFS),
+      matrix: { ...old.matrix, ...changes(now.matrix, DEFAULT_PREFS.matrix) },
       // until a copy has been added it may be the system's, filled in for lack of one: not a choice
       locale: takeLocale ? old.locale : now.locale || old.locale,
       userAgents: [...old.userAgents.filter((a) => !now.userAgents.some((b) => b.id === a.id)), ...now.userAgents],
-      stockTweaks: { ...old.stockTweaks, ...now.stockTweaks },
+      stockTweaks: mergeTweaks(old.stockTweaks, now.stockTweaks),
       extraProjects: [...new Set([...old.extraProjects, ...now.extraProjects])],
       sessionOrder: [...new Set([...old.sessionOrder, ...now.sessionOrder])],
     };

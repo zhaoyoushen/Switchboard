@@ -4,7 +4,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { Vault, type SavedSession } from '../src/backend/state';
-import { DEFAULT_PREFS } from '../src/common/model';
+import { agentSpec, storeAgent } from '../src/backend/agents/catalog';
+import { DEFAULT_PREFS, type AgentSpec, type Prefs } from '../src/common/model';
 
 const session: SavedSession = { id: 's1', agent: 'claude', title: '修复登录', dir: '/repo', resumeToken: 't', memo: { transcript: '/t.jsonl' }, born: 5, extraArgs: '' };
 
@@ -730,4 +731,18 @@ test('D28: when the added sessions could be saved only later, the copy follows t
   vault.writeNow();
   assert.deepEqual(JSON.parse(fs.readFileSync(`${file}.bak`, 'utf8')).sessions.map((s: SavedSession) => s.id), ['s1', 'new']);
   vault.close();
+});
+
+test('D27: changes to a stock agent and to the grid, before and after an unreadable copy, are brought together one by one', (t) => {
+  const { dir, file } = folder(t);
+  const usual = agentSpec(DEFAULT_PREFS, 'claude')!;
+  const change = (own: Partial<AgentSpec>, prefs = DEFAULT_PREFS) => storeAgent(prefs, { ...usual, ...own }).stockTweaks!; // as the Agents dialog saves it: with all fields
+  const disk = (prefs: Partial<Prefs>) => JSON.stringify({ schema: 2, prefs, sessions: [] });
+  fs.writeFileSync(file, disk({ stockTweaks: change({ baseArgs: '--new', settleMs: 900 }), matrix: { cols: 3, rows: 2 } }));
+  fs.writeFileSync(`${file}.bak-waiting-1`, disk({ stockTweaks: { ...change({ exe: '/opt/claude', baseArgs: '--old' }), codex: { exe: '/opt/codex' } }, matrix: { cols: 4, rows: 5 } }));
+  const { prefs } = new Vault(dir);
+  const { exe, baseArgs, settleMs, promptPattern } = agentSpec(prefs, 'claude')!;
+  assert.deepEqual([exe, baseArgs, settleMs, promptPattern], ['/opt/claude', '--new', 900, usual.promptPattern]);
+  assert.equal(agentSpec(prefs, 'codex')!.exe, '/opt/codex');
+  assert.deepEqual(prefs.matrix, { cols: 3, rows: 5 });
 });
