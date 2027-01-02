@@ -79,3 +79,21 @@ test('D12: an ended session can be restarted from a narrow tile', () => {
   assert.deepEqual(look(90), [false, false, true], 'the arrow alone');
   for (const tile of [600, 90, 43]) assert.ok(shown('.tile-ended', { tile }) && shown('.tile-ended button', { tile }));
 });
+
+test('D13: the bar stays on one line, and only the note about the filter gives way', () => {
+  assert.equal(style('#bar > *').flex, 'none');
+  assert.equal(style('#bar > *')['white-space'], 'nowrap');
+  const note = style('#bar > #filter-note');
+  assert.match(note.flex, /^0 1 /);
+  assert.equal(note['min-width'], '0');
+  assert.equal(note.overflow, 'hidden');
+  assert.equal(note['text-overflow'], 'ellipsis');
+
+  const maximised = '#bar:has(~ #board.zooming) :is(#matrix-box, #row-height-box)';
+  const at = (window: number) => ['#matrix-presets', '#view-switch span', maximised].map((part) => shown(part, { window }));
+  assert.deepEqual(at(1400), [true, true, true]);
+  assert.deepEqual(at(950), [true, true, false]);
+  assert.deepEqual(at(800), [false, true, false]);
+  assert.deepEqual(at(640), [false, false, false]);
+  for (const view of ['rows', 'matrix', 'fit']) assert.match(PAGE, new RegExp(`<button data-view="${view}">\\S<span data-t=`), 'the sign stays');
+});

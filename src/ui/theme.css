@@ -418,6 +418,20 @@ code {
   border-bottom: 1px solid var(--line);
 }
 
+/* One line whatever the width: the note about the filter gives way, and details go in narrow windows (below). */
+#bar > * {
+  flex: none;
+  white-space: nowrap;
+}
+
+#bar > .grow {
+  flex: 1;
+}
+
+#view-switch span {
+  margin-left: 4px;
+}
+
 #row-height {
   width: 130px;
 }
@@ -426,9 +440,36 @@ code {
   max-width: 110px;
 }
 
-#filter-note {
+#bar > #filter-note {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
   color: var(--ask);
   font-size: 12px;
+  text-overflow: ellipsis;
+}
+
+@media (width < 900px) {
+  #matrix-presets {
+    display: none;
+  }
+
+  #row-height {
+    width: 90px;
+  }
+}
+
+@media (width < 1000px) {
+  /* they change nothing that can be seen while a tile is maximised */
+  #bar:has(~ #board.zooming) :is(#matrix-box, #row-height-box) {
+    display: none;
+  }
+}
+
+@media (width < 760px) {
+  #view-switch span {
+    display: none;
+  }
 }
 
 #blank {

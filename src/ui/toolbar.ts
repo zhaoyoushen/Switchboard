@@ -103,6 +103,11 @@ export class Toolbar {
       ...PRESETS.map(([cols, rows, note]) => option(`${cols}x${rows}`, caption(cols, rows, note))),
     );
     this.presets.value = '';
+    for (const button of this.viewButtons) {
+      const name = button.querySelector('span')!.textContent!; // hidden in a narrow window
+      button.ariaLabel = name;
+      button.title = `${name} · ${t('toolbar.viewTip')}`;
+    }
     this.noteFilter();
   }
 
@@ -111,7 +116,7 @@ export class Toolbar {
     const filter = this.board.currentFilter();
     const note = byId('filter-note');
     note.hidden = filter === 'any';
-    if (filter !== 'any') note.textContent = t('toolbar.filterNote', { what: t(`phase.${filter}`) });
+    if (filter !== 'any') note.textContent = note.title = t('toolbar.filterNote', { what: t(`phase.${filter}`) });
   }
 
   /** Make the controls agree with the layout preferences, and the board with both. */
