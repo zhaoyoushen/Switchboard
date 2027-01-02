@@ -1,6 +1,7 @@
 import { BrowserWindow, dialog, Menu, Notification, shell as osShell, Tray } from 'electron';
 import path from 'node:path';
-import type { Feeds } from '../common/ipc';
+import { isDeepStrictEqual } from 'node:util';
+import type { Feeds, Notice } from '../common/ipc';
 import { renderNote, type Locale, type TextKey, type Vars } from '../common/locale';
 import { isBusy, isCalm, type Phase, type SessionView } from '../common/model';
 import type { StateTrouble } from './state';
@@ -9,6 +10,12 @@ import { disc, type Hue } from './trayIcon';
 const APP_NAME = 'Switchboard';
 /** A page that crashes again this soon after a reload is given a pause before the next one. */
 const CRASH_LOOP_MS = 10_000;
+
+/**
+ * A button label that is shown as it is. GTK replaces labels it knows, like "Cancel" and "OK", by its own in the
+ * language of the system; an invisible character at the end keeps it from recognising them.
+ */
+export const button = (label: string) => (process.platform === 'linux' ? `${label}\u200b` : label);
 
 export interface ShellServices {
   locale(): Locale;
@@ -31,8 +38,8 @@ export class Shell {
   private tray: Tray | null = null;
   private leaving = false;
   private asking = false;
-  /** Takes down what is still on the screen when the app quits. */
-  private readonly notices = new AbortController();
+  /** All that was told about the state file in this run, whether the user has confirmed it, and whether it is over. */
+  private readonly told: { trouble: StateTrouble; seen: boolean; over?: boolean }[] = [];
 
   constructor(private readonly services: ShellServices) {}
 
@@ -54,7 +61,6 @@ export class Shell {
   }
 
   dispose() {
-    this.notices.abort();
     this.tray?.destroy();
     this.tray = null;
   }
@@ -65,20 +71,51 @@ export class Shell {
   }
 
   /**
-   * Say what became of the saved sessions and settings. The box belongs to no window: with a parent it would
-   * be modal, and the sessions could not be used while it is open.
+   * Say what became of the saved sessions and settings. The page shows it: a message box would either be modal, and
+   * keep the user from the sessions, or could end up behind the window. The same is said once in a run,
+   * unless it was over in between.
    */
-  tellStateTrouble({ file, why, keptAs, source, unread, unusable, recovered, saving }: StateTrouble) {
+  tellStateTrouble(trouble: StateTrouble) {
+    if (this.told.some((earlier) => !earlier.over && isDeepStrictEqual(earlier.trouble, trouble))) return;
+    this.told.push({ trouble, seen: false });
+    this.push('notice.changed', this.notices());
+  }
+
+  /** Changes get into the state file again: take back that they do not, and keep what else there was to say. */
+  savingWorks() {
+    for (const entry of this.told) {
+      if (entry.trouble.saving !== 'failing') continue;
+      if (entry.trouble.why === 'unwritable') entry.over = entry.seen = true;
+      else entry.trouble = { ...entry.trouble, saving: 'on' };
+    }
+    this.push('notice.changed', this.notices());
+  }
+
+  /** What the user has not confirmed yet, in the current language. */
+  notices(): Notice[] {
+    return this.told.flatMap(({ trouble, seen }, id) => (seen ? [] : [{ id, ...this.wordingOf(trouble) }]));
+  }
+
+  dismissNotice(id: number) {
+    const told = this.told[id];
+    if (told) told.seen = true;
+    this.push('notice.changed', this.notices());
+  }
+
+  private wordingOf({ file, why, keptAs, source, unread, unusable, recovered, partial = [], saving }: StateTrouble): Omit<Notice, 'id'> {
     const { say } = this.services;
-    const sound = why === 'none';
+    const sound = why === 'none' || why === 'unwritable' || why === 'partly';
     /** The copy could not be renamed, or need not be. */
     const inPlace = (copies: string[]) => copies.includes(`${file}.bak`);
     const reason = {
       unreadable: 'state.whyUnreadable',
       missing: 'state.whyMissing',
-      unusable: keptAs || inPlace([...unread, ...unusable]) ? 'state.whyUnusable' : 'state.whyNotKept',
-      none: unread.length ? 'state.whyStillUnread' : recovered.length ? 'state.whyRecovered' : 'state.whyNowUnusable',
+      unusable: keptAs || inPlace([...unread, ...unusable, ...partial]) ? 'state.whyUnusable' : 'state.whyNotKept',
+      unwritable: 'state.whyUnwritable',
+      partly: keptAs ? 'state.whyPartly' : 'state.whyPartlyNotKept',
+      none: unread.length ? 'state.whyStillUnread' : recovered.length ? 'state.whyRecovered' : unusable.length ? 'state.whyNowUnusable' : 'state.whyCopyPartly',
     } as const;
+    // with a sound file, what is shown did come from it
     const from = sound ? '' : source ? say('state.fromCopy', { source }) : say(unread.length ? 'state.fromUnread' : unusable.length ? 'state.fromUnusable' : 'state.fromNothing');
     const outcome = {
       on: source
@@ -87,30 +124,48 @@ export class Shell {
           ? [say('state.unread'), say('state.effectUnread')]
           : recovered.length
             ? [say('state.recovered'), '']
-            : sound
-              ? [say('state.unusable'), say('state.effectUnusable')]
-              : [say('state.empty'), say('state.effectEmpty')],
+            : why === 'partly' || (sound && !unusable.length)
+              ? [say('state.partly'), say('state.effectPartly')]
+              : sound
+                ? [say('state.unusable'), say('state.effectUnusable')]
+                : [say('state.empty'), say('state.effectEmpty')],
       off: [say('state.unsaved'), `${say('state.effectUnsaved')}\n${from}`],
       failing: [say('state.failing'), `${say('state.effectFailing')}\n${from}`.trim()],
     };
     const [message, effect] = outcome[saving];
     const back = recovered.filter((copy) => copy !== source);
-    // until their sessions are saved, these copies may be the only place that has them
-    const copyBack = { on: 'state.copyBack', off: 'state.copyBackUnsaved', failing: 'state.copyBackFailing' } as const;
-    const kept = inPlace(unusable) ? 'state.unusableHeld' : saving === 'on' ? 'state.unusableOnce' : 'state.unusableKept';
+    // when saving worked only later on, the next start gives them their new names
+    const named = !unusable.some((copy) => copy.startsWith(`${file}.bak-waiting-`));
+    const kept = inPlace([...unusable, ...partial]) ? 'state.unusableHeld' : saving === 'on' && named ? 'state.unusableOnce' : 'state.unusableKept';
     const place = keptAs ? say('state.keptAs', { path: keptAs }) : say(why === 'missing' ? 'state.gone' : 'state.untouched', { path: file });
     const detail = [
       say(reason[why]),
       effect,
-      back.length ? say(copyBack[saving], { paths: back.join('\n') }) : '',
+      back.length ? say(saving === 'on' ? 'state.copyBack' : 'state.copyBackUnsaved', { paths: back.join('\n') }) : '',
+      // until their sessions are saved, these copies may be the only place that has them
+      saving !== 'on' && (source || back.length) ? say('state.keepCopies') : '',
+      partial.length ? say('state.copyPartly', { paths: partial.join('\n') }) : '',
       unread.length ? say('state.copyUnread', { paths: unread.join('\n') }) : '',
       unusable.length ? say('state.copyUnusable', { paths: unusable.join('\n') }) : '',
-      unusable.length && why !== 'unreadable' ? say(kept) : '',
-      sound ? '' : place,
+      (unusable.length || inPlace(partial)) && why !== 'unreadable' ? say(kept) : '',
+      why === 'none' ? '' : place,
     ].filter(Boolean);
-    dialog
-      .showMessageBox({ type: 'warning', title: APP_NAME, message, detail: detail.join('\n\n'), buttons: [say('state.ok')], signal: this.notices.signal })
-      .catch((err) => console.error('[window] could not show a notice', err));
+    return { message, detail: detail.join('\n\n') };
+  }
+
+  /** What confirm() does in a page, with buttons in the language of the app. One question at a time. */
+  async confirm(message: string): Promise<boolean> {
+    const window = this.window;
+    if (!window || this.asking) return false;
+    const { say } = this.services;
+    this.asking = true;
+    try {
+      const buttons = [say('shell.ok'), say('shell.cancel')].map(button);
+      const { response } = await dialog.showMessageBox(window, { type: 'question', title: APP_NAME, message, buttons, defaultId: 0, cancelId: 1, noLink: true });
+      return response === 0;
+    } finally {
+      this.asking = false;
+    }
   }
 
   reveal() {
@@ -256,7 +311,7 @@ export class Shell {
         title: APP_NAME,
         message: say('shell.quitQuestion', { n: busy }),
         detail: say('shell.quitDetail'),
-        buttons: [say('shell.quit'), say('shell.cancel')],
+        buttons: [say('shell.quit'), say('shell.cancel')].map(button),
         defaultId: 1,
         cancelId: 1,
       });

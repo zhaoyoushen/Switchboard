@@ -25,20 +25,21 @@ export function mirrorToCodex(doc: string): OpOutcome {
     if (path.basename(doc).toLowerCase() !== SKILL_DOC.toLowerCase() || !fs.existsSync(doc)) {
       return { ok: false, text: `not a SKILL.md: ${doc}` };
     }
-    const from = path.dirname(doc);
-    const name = path.basename(from);
-    if (!/^[\w.-]+$/.test(name)) return { ok: false, text: `bad skill folder name: ${name}` };
+    const from = path.dirname(path.resolve(doc));
+    const name = path.basename(from); // of a folder that exists, so it is a good name for the copy as well
+    if (!name) return { ok: false, text: `not in a folder of its own: ${doc}` };
 
     const to = path.join(SHARED_SKILLS, name);
     // Either folder may be reached through a link: replacing the copy must never remove the original.
     if (fs.existsSync(to) && isWithin(from, to)) return { ok: false, text: 'already in ~/.agents/skills' };
 
     fs.mkdirSync(SHARED_SKILLS, { recursive: true });
+    if (isWithin(SHARED_SKILLS, from)) return { ok: false, text: `${SHARED_SKILLS} is inside ${from}` }; // it would be copied into itself
     const fresh = path.join(SHARED_SKILLS, `.${name}.new`);
     const previous = path.join(SHARED_SKILLS, `.${name}.old`);
     try {
       for (const leftover of [fresh, previous]) fs.rmSync(leftover, { recursive: true, force: true });
-      fs.cpSync(from, fresh, { recursive: true, dereference: true });
+      copyFolder(fs.realpathSync.native(from), fresh);
       addPolicy(doc, fresh);
       swap(fresh, to, previous);
     } finally {
@@ -48,6 +49,32 @@ export function mirrorToCodex(doc: string): OpOutcome {
   } catch (err: any) {
     return { ok: false, text: err?.message ?? String(err) };
   }
+}
+
+/**
+ * Copy a folder. Links in it stay links to the same place, whether anything is there or not; what they lead to is not
+ * copied. Not fs.cpSync: on Windows that ends the whole process, with nothing to catch, when the path of the source is
+ * not plain ASCII (nodejs/node#61878).
+ */
+function copyFolder(from: string, to: string) {
+  fs.mkdirSync(to);
+  for (const entry of fs.readdirSync(from, { withFileTypes: true })) {
+    const [source, target] = [path.join(from, entry.name), path.join(to, entry.name)];
+    if (entry.isSymbolicLink()) copyLink(source, target);
+    else if (entry.isDirectory()) copyFolder(source, target);
+    else if (entry.isFile()) fs.copyFileSync(source, target);
+  }
+}
+
+function copyLink(source: string, target: string) {
+  const goal = path.resolve(path.dirname(source), fs.readlinkSync(source)); // a relative one would lead elsewhere from the copy
+  let isFile = false;
+  try {
+    isFile = fs.statSync(source).isFile();
+  } catch {
+    // leads nowhere
+  }
+  fs.symlinkSync(goal, target, isFile ? 'file' : 'junction'); // only Windows has kinds of links; a junction needs no special rights there
 }
 
 /** Is `inner` the folder `outer`, or inside it, once links are followed? */
@@ -73,6 +100,7 @@ function addPolicy(doc: string, copy: string) {
   const manualOnly = isYes(frontmatter(fs.readFileSync(doc, 'utf8'))['disable-model-invocation']);
   const policy = path.join(copy, ...CODEX_POLICY);
   if (!manualOnly || fs.existsSync(policy)) return;
+  if ([path.dirname(policy), policy].some((place) => fs.lstatSync(place, { throwIfNoEntry: false })?.isSymbolicLink())) return; // it would be written outside the copy
   fs.mkdirSync(path.dirname(policy), { recursive: true });
   fs.writeFileSync(policy, NO_IMPLICIT_USE);
 }

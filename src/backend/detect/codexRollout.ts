@@ -3,25 +3,25 @@ import os from 'node:os';
 import path from 'node:path';
 import { pathId } from '../extensions/places';
 
-const DAY_MS = 24 * 60 * 60 * 1000;
-const CLOCK_SLACK_MS = 5000;
-const UUID_AT_END = /([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\.jsonl$/i;
-
-const two = (n: number) => String(n).padStart(2, '0');
-
-/** Codex files its rollouts under sessions/YYYY/MM/DD. */
-function dayFolder(root: string, when: Date) {
-  return path.join(root, String(when.getFullYear()), two(when.getMonth() + 1), two(when.getDate()));
-}
+const ROLLOUT = /^rollout-.*?([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\.jsonl$/i;
+const NEWLINE = 0x0a;
+/** The header holds Codex's instructions to the model as well: over 20 KB in the versions seen so far. */
+const HEADER_LIMIT = 4 * 1024 * 1024;
 
 /** The first line of a rollout is a JSON header that names the conversation and its working directory. */
 function header(file: string): any {
   const handle = fs.openSync(file, 'r');
   try {
-    const block = Buffer.alloc(16 * 1024);
-    const length = fs.readSync(handle, block, 0, block.length, 0);
-    const [firstLine] = block.toString('utf8', 0, length).split('\n', 1);
-    const parsed = JSON.parse(firstLine);
+    const blocks: Buffer[] = [];
+    for (let total = 0; total < HEADER_LIMIT; ) {
+      const block = Buffer.alloc(64 * 1024);
+      const length = fs.readSync(handle, block, 0, block.length, null);
+      const end = block.subarray(0, length).indexOf(NEWLINE);
+      blocks.push(block.subarray(0, end < 0 ? length : end));
+      if (end >= 0 || length === 0) break;
+      total += length;
+    }
+    const parsed = JSON.parse(Buffer.concat(blocks).toString('utf8'));
     return parsed?.payload ?? parsed;
   } catch {
     return null;
@@ -39,37 +39,44 @@ function folderId(folder: string): string {
   }
 }
 
+/** Files named like rollouts of a conversation whose id begins with `start`, as [id, file]. */
+function* rollouts(folder: string, start: string, depth = 3): Generator<[id: string, file: string]> {
+  let names: string[];
+  try {
+    names = fs.readdirSync(folder);
+  } catch {
+    return; // not a folder, or gone
+  }
+  for (const name of names) {
+    const entry = path.join(folder, name);
+    if (depth > 0) yield* rollouts(entry, start, depth - 1);
+    const id = depth === 0 && ROLLOUT.exec(name)?.[1].toLowerCase();
+    if (id && id.startsWith(start)) yield [id, entry];
+  }
+}
+
+export interface RecordedThread {
+  /** The full id, which `codex resume <id>` accepts. */
+  id: string;
+  /** Was it started in the folder asked about? */
+  here: boolean;
+}
+
 /**
- * Find the Codex conversation started in `dir` at or after `since` (epoch ms) and return its id,
- * which `codex resume <id>` accepts. Looks at today's and yesterday's rollouts; null when none fits.
- * Conversations for which `taken` answers yes belong to other sessions and are passed over.
+ * The Codex conversation whose id begins with `start`. Codex files them as
+ * sessions/YYYY/MM/DD/rollout-<time>-<id>.jsonl from the first message on. Null when there is none, when the
+ * file does not say the same as its name, or when `start` fits several.
  */
-export function latestRollout(dir: string, since: number, taken: (id: string) => boolean = () => false): string | null {
+export function recordedThread(start: string, dir: string): RecordedThread | null {
   try {
     const root = path.join(process.env.CODEX_HOME || path.join(os.homedir(), '.codex'), 'sessions');
-    const wanted = folderId(dir);
-    let winner: { id: string; touched: number } | null = null;
-
-    for (const folder of [dayFolder(root, new Date()), dayFolder(root, new Date(Date.now() - DAY_MS))]) {
-      let names: string[];
-      try {
-        names = fs.readdirSync(folder);
-      } catch {
-        continue;
-      }
-      for (const name of names) {
-        if (!name.endsWith('.jsonl')) continue;
-        const file = path.join(folder, name);
-        const touched = fs.statSync(file).mtimeMs;
-        if (touched < since - CLOCK_SLACK_MS || (winner && touched <= winner.touched)) continue;
-        const head = header(file);
-        if (typeof head?.cwd !== 'string' || folderId(head.cwd) !== wanted) continue;
-        const id = typeof head.id === 'string' && head.id ? head.id : UUID_AT_END.exec(name)?.[1];
-        if (id && !taken(id)) winner = { id, touched };
-      }
-    }
-    return winner?.id ?? null;
+    const found = new Map(rollouts(root, start.toLowerCase()));
+    if (found.size !== 1) return null;
+    const [[id, file]] = found;
+    const head = header(file);
+    if (typeof head?.cwd !== 'string' || String(head.id).toLowerCase() !== id) return null;
+    return { id, here: folderId(head.cwd) === folderId(dir) };
   } catch {
-    return null; // no luck: a restart simply opens a new conversation
+    return null;
   }
 }

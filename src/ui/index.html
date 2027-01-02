@@ -12,6 +12,7 @@
       No wording lives in this file. Elements name a text key instead:
         data-t       → text          data-t-rich → text with a little markup
         data-t-tip   → tooltip       data-t-hint → placeholder
+        data-t-label → name for screen readers
     -->
     <aside id="rail">
       <div class="brand"><i class="brand-mark"></i>Switchboard <span class="brand-sub" data-t="app.tagline"></span></div>
@@ -30,17 +31,17 @@
       <nav id="rail-menu">
         <button id="open-ext" data-t="ext.button" data-t-tip="ext.buttonTip"></button>
         <button id="open-agents" data-t-tip="toolbar.agentsTip">🤖 Agents</button>
-        <button id="open-settings" data-t="toolbar.settings"></button>
-        <button id="open-help" data-t-tip="toolbar.helpTip">⌨ <span data-t="help.heading"></span></button>
+        <button id="open-settings" data-t="toolbar.settings" data-t-tip="toolbar.settingsHeading"></button>
+        <button id="open-help" data-t-tip="toolbar.helpTip">⌨ <span data-t="toolbar.help"></span></button>
       </nav>
     </aside>
 
     <div id="stage">
       <header id="bar">
         <div class="toggle-group" id="view-switch" data-t-tip="toolbar.viewTip">
-          <button data-view="rows" data-t="toolbar.viewRows"></button>
-          <button data-view="matrix" data-t="toolbar.viewMatrix"></button>
-          <button data-view="fit" data-t="toolbar.viewFit"></button>
+          <button data-view="rows">☰<span data-t="toolbar.viewRows"></span></button>
+          <button data-view="matrix">▦<span data-t="toolbar.viewMatrix"></span></button>
+          <button data-view="fit">⊞<span data-t="toolbar.viewFit"></span></button>
         </div>
 
         <span class="field" id="matrix-box" data-t-tip="toolbar.matrixTip">
@@ -68,46 +69,52 @@
           <p data-t-rich="blank.bodyRich"></p>
         </div>
       </div>
+
+      <div id="notices" role="status" hidden></div>
     </div>
 
     <!-- Settings -->
-    <dialog id="settings-dlg">
+    <dialog id="settings-dlg" class="framed">
       <h3 data-t="toolbar.settingsHeading"></h3>
-      <label><span data-t="toolbar.fontTip"></span><input type="number" id="font-px" min="8" max="24" /></label>
-      <label><span data-t="toolbar.localeTip"></span><select id="locale"></select></label>
-      <label class="check"><input type="checkbox" id="raise-blocked" /><span data-t="toolbar.raiseTip"></span></label>
-      <label class="check"><input type="checkbox" id="alerts" /><span data-t="toolbar.alertsTip"></span></label>
+      <div class="scroll">
+        <label><span data-t="toolbar.fontTip"></span><input type="number" id="font-px" min="8" max="24" /></label>
+        <label><span data-t="toolbar.localeTip"></span><select id="locale"></select></label>
+        <label class="check"><input type="checkbox" id="raise-blocked" /><span data-t="toolbar.raiseTip"></span></label>
+        <label class="check"><input type="checkbox" id="alerts" /><span data-t="toolbar.alertsTip"></span></label>
+      </div>
       <form method="dialog" class="buttons"><button class="accent" data-t="ext.close"></button></form>
     </dialog>
 
     <!-- New session -->
-    <dialog id="launch-dlg">
+    <dialog id="launch-dlg" class="framed">
       <form method="dialog" id="launch-form">
         <h3 data-t="launch.heading"></h3>
-        <label>
-          <span data-t="launch.agent"></span>
-          <div class="inline">
-            <select id="launch-agent"></select>
-            <button type="button" id="launch-manage" data-t-tip="launch.manage">⚙</button>
-          </div>
-          <small id="launch-agent-info"></small>
-        </label>
-        <label>
-          <span data-t="launch.title"></span>
-          <input id="launch-title" data-t-hint="launch.titleHint" autocomplete="off" />
-        </label>
-        <label>
-          <span data-t="launch.dir"></span>
-          <div class="inline">
-            <input id="launch-dir" placeholder="C:\path\to\repo" autocomplete="off" />
-            <button type="button" id="launch-browse" data-t="launch.browse"></button>
-          </div>
-        </label>
-        <label class="check"><input type="checkbox" id="launch-worktree" /><span data-t-rich="launch.worktreeRich"></span></label>
-        <label>
-          <span data-t-rich="launch.extraRich"></span>
-          <input id="launch-extra" autocomplete="off" />
-        </label>
+        <div class="scroll">
+          <label>
+            <span data-t="launch.agent"></span>
+            <div class="inline">
+              <select id="launch-agent"></select>
+              <button type="button" id="launch-manage" data-t-tip="launch.manage">⚙</button>
+            </div>
+            <small id="launch-agent-info"></small>
+          </label>
+          <label>
+            <span data-t="launch.title"></span>
+            <input id="launch-title" data-t-hint="launch.titleHint" autocomplete="off" />
+          </label>
+          <label>
+            <span data-t="launch.dir"></span>
+            <div class="inline">
+              <input id="launch-dir" placeholder="C:\path\to\repo" autocomplete="off" />
+              <button type="button" id="launch-browse" data-t="launch.browse"></button>
+            </div>
+          </label>
+          <label class="check"><input type="checkbox" id="launch-worktree" /><span data-t-rich="launch.worktreeRich"></span></label>
+          <label>
+            <span data-t-rich="launch.extraRich"></span>
+            <input id="launch-extra" autocomplete="off" />
+          </label>
+        </div>
         <p class="problem" id="launch-problem"></p>
         <div class="buttons">
           <button type="button" id="launch-cancel" data-t="launch.cancel"></button>
@@ -117,7 +124,7 @@
     </dialog>
 
     <!-- Agent definitions -->
-    <dialog id="agents-dlg">
+    <dialog id="agents-dlg" class="framed">
       <h3>Agents</h3>
       <div class="split">
         <aside>
@@ -125,24 +132,26 @@
           <button type="button" id="agent-add" data-t="agents.add"></button>
         </aside>
         <form id="agent-form" novalidate><!-- checked in agentsDialog.ts: the browser would also refuse hidden fields, silently -->
-          <p id="agent-state" class="state-line"></p>
-          <div class="pair">
-            <label><span data-t="agents.label"></span><input id="agent-label" autocomplete="off" /></label>
-            <label class="short"><span data-t="agents.tag"></span><input id="agent-tag" maxlength="3" autocomplete="off" /></label>
-          </div>
-          <label><span data-t-rich="agents.exeRich"></span><input id="agent-exe" autocomplete="off" /></label>
-          <label><span data-t="agents.baseArgs"></span><input id="agent-args" autocomplete="off" /></label>
-          <label>
-            <span data-t="agents.detector"></span>
-            <select id="agent-detector" disabled>
-              <option value="hooks" data-t="detectorName.hooks"></option>
-              <option value="codex" data-t="detectorName.codex"></option>
-              <option value="heuristic" data-t="detectorName.heuristic"></option>
-            </select>
-          </label>
-          <div id="agent-guessing">
-            <label><span data-t="agents.pattern"></span><input id="agent-pattern" autocomplete="off" /></label>
-            <label><span data-t="agents.settle"></span><input id="agent-settle" type="number" min="500" step="500" /></label>
+          <div class="scroll">
+            <p id="agent-state" class="state-line"></p>
+            <div class="pair">
+              <label><span data-t="agents.label"></span><input id="agent-label" autocomplete="off" /></label>
+              <label class="short"><span data-t="agents.tag"></span><input id="agent-tag" maxlength="3" autocomplete="off" /></label>
+            </div>
+            <label><span data-t-rich="agents.exeRich"></span><input id="agent-exe" autocomplete="off" /></label>
+            <label><span data-t="agents.baseArgs"></span><input id="agent-args" autocomplete="off" /></label>
+            <label>
+              <span data-t="agents.detector"></span>
+              <select id="agent-detector" disabled>
+                <option value="hooks" data-t="detectorName.hooks"></option>
+                <option value="codex" data-t="detectorName.codex"></option>
+                <option value="heuristic" data-t="detectorName.heuristic"></option>
+              </select>
+            </label>
+            <div id="agent-guessing">
+              <label><span data-t="agents.pattern"></span><input id="agent-pattern" autocomplete="off" /></label>
+              <label><span data-t="agents.settle"></span><input id="agent-settle" type="number" min="500" max="3600000" step="500" /></label>
+            </div>
           </div>
           <p class="problem" id="agent-problem"></p>
           <div class="buttons">
@@ -157,7 +166,7 @@
     </dialog>
 
     <!-- Skills & plugins -->
-    <dialog id="ext-dlg">
+    <dialog id="ext-dlg" data-t-label="ext.heading">
       <div class="ext-top">
         <h3 data-t="ext.heading"></h3>
         <div class="toggle-group" id="ext-tabs">
@@ -185,9 +194,10 @@
             </select>
           </span>
           <span class="pill" id="skill-chip" hidden><span id="skill-chip-text"></span><button type="button" id="skill-chip-clear" data-t-tip="ext.clearChip">✕</button></span>
-          <span class="grow"></span>
-          <span class="faint cli-line"></span>
-          <button type="button" id="skill-add-project" data-t="ext.addProject" data-t-tip="ext.addProjectTip"></button>
+          <span class="ext-side flexible">
+            <span class="faint cli-line"></span>
+            <button type="button" id="skill-add-project" data-t="ext.addProject" data-t-tip="ext.addProjectTip"></button>
+          </span>
         </div>
         <div class="ext-rows" id="skill-rows"></div>
       </section>
@@ -204,9 +214,10 @@
             </select>
           </span>
           <span class="faint" id="plugin-tally"></span>
-          <span class="grow"></span>
-          <span class="faint cli-line"></span>
-          <button type="button" id="plugin-to-market" data-t="ext.toMarket"></button>
+          <span class="ext-side flexible">
+            <span class="faint cli-line"></span>
+            <button type="button" id="plugin-to-market" data-t="ext.toMarket"></button>
+          </span>
         </div>
         <div class="ext-rows" id="plugin-rows"></div>
       </section>
@@ -230,14 +241,15 @@
           </span>
           <span class="field" id="market-project-box" hidden><span data-t="ext.project"></span><select id="market-project"></select></span>
           <button type="button" id="market-add-official" hidden data-t="ext.addOfficial" data-t-tip="ext.addOfficialTip"></button>
-          <span class="grow"></span>
-          <span class="faint" id="market-range"></span>
-          <span class="pager" id="market-pager" hidden>
-            <button type="button" id="market-prev" data-t-tip="ext.prev">‹</button>
-            <span class="faint" id="market-page"></span>
-            <button type="button" id="market-next" data-t-tip="ext.next">›</button>
+          <span class="ext-side">
+            <span class="faint" id="market-range"></span>
+            <span class="pager" id="market-pager" hidden>
+              <button type="button" id="market-prev" data-t-tip="ext.prev">‹</button>
+              <span class="faint" id="market-page"></span>
+              <button type="button" id="market-next" data-t-tip="ext.next">›</button>
+            </span>
+            <button type="button" id="market-sync" data-t="ext.syncMarkets" data-t-tip="ext.syncMarketsTip"></button>
           </span>
-          <button type="button" id="market-sync" data-t="ext.syncMarkets" data-t-tip="ext.syncMarketsTip"></button>
         </div>
         <div class="ext-rows" id="market-rows"></div>
       </section>
@@ -261,21 +273,24 @@
     </dialog>
 
     <!-- Shortcuts -->
-    <dialog id="help-dlg">
+    <dialog id="help-dlg" class="framed">
       <h3 data-t="help.heading"></h3>
-      <table>
-        <tr><td><kbd>Alt</kbd>+<kbd>N</kbd></td><td data-t="help.create"></td></tr>
-        <tr><td><kbd>Alt</kbd>+<kbd>1</kbd>…<kbd>9</kbd></td><td data-t="help.jump"></td></tr>
-        <tr><td><kbd>Alt</kbd>+<kbd>Y</kbd></td><td data-t="help.nextBlocked"></td></tr>
-        <tr><td><kbd>Alt</kbd>+<kbd>M</kbd></td><td data-t="help.zoom"></td></tr>
-        <tr><td><kbd>Alt</kbd>+<kbd>L</kbd></td><td data-t="help.view"></td></tr>
-        <tr><td data-t-rich="help.wheelKeyRich"></td><td data-t="help.wheel"></td></tr>
-        <tr><td data-t="help.dragKey"></td><td data-t="help.drag"></td></tr>
-        <tr><td data-t="help.lampKey"></td><td data-t="help.lamp"></td></tr>
-        <tr><td><kbd>F12</kbd></td><td data-t="help.devtools"></td></tr>
-      </table>
-      <p class="faint" data-t="help.legend"></p>
-      <form method="dialog" class="buttons"><button class="accent" data-t="help.ok"></button></form>
+      <div class="scroll" tabindex="0">
+        <table>
+          <tr><td><kbd>Alt</kbd>+<kbd>N</kbd></td><td data-t="help.create"></td></tr>
+          <tr><td><kbd>Alt</kbd>+<kbd>1</kbd>…<kbd>9</kbd></td><td data-t="help.jump"></td></tr>
+          <tr><td><kbd>Alt</kbd>+<kbd>Y</kbd></td><td data-t="help.nextBlocked"></td></tr>
+          <tr><td><kbd>Alt</kbd>+<kbd>M</kbd></td><td data-t="help.zoom"></td></tr>
+          <tr><td><kbd>Alt</kbd>+<kbd>L</kbd></td><td data-t="help.view"></td></tr>
+          <tr><td data-t-rich="help.wheelKeyRich"></td><td data-t="help.wheel"></td></tr>
+          <tr><td data-t="help.dragKey"></td><td data-t="help.drag"></td></tr>
+          <tr><td data-t="help.lampKey"></td><td data-t="help.lamp"></td></tr>
+          <tr><td><kbd>F6</kbd></td><td data-t="help.notices"></td></tr>
+          <tr><td><kbd>F12</kbd></td><td data-t="help.devtools"></td></tr>
+        </table>
+        <p class="faint" data-t="help.legend"></p>
+      </div>
+      <form method="dialog" class="buttons"><button class="accent" autofocus data-t="help.ok"></button></form>
     </dialog>
 
     <script src="main.js"></script>

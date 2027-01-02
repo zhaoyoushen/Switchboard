@@ -29,6 +29,9 @@ function repository(t: TestContext) {
   return { base, repo, git, teardown };
 }
 
+/** A link to a folder; on Windows one that needs no special rights. */
+const link = (target: string, at: string) => fs.symlinkSync(target, at, 'junction');
+
 /** Everything launching a session touches, with real files and a plain node process as the agent. */
 function bench({ base, teardown }: ReturnType<typeof repository>) {
   const vault = new Vault(path.join(base, 'data'));
@@ -129,6 +132,54 @@ test('a folder that is not ours is refused and left untouched', async (t) => {
   assert.equal(vault.prefs, before);
 });
 
+test('D25: a link to nowhere is refused like any other name that is taken, and leaves no branch behind', async (t) => {
+  const place = repository(t);
+  const { base, repo, git } = place;
+  const { hub, start } = bench(place);
+  link(path.join(base, 'nowhere'), path.join(base, 'app-t7'));
+  const files = fs.readdirSync(base).sort();
+  const result = await start(repo, 't7');
+  assert.ok(!result.ok && /已经存在/.test(result.reason) && result.reason.includes('app-t7'));
+  assert.deepEqual(fs.readdirSync(base).sort(), files);
+  assert.equal(git('branch', '--list', 't7'), '');
+  assert.equal(hub.size, 0);
+});
+
+test('D26: no session starts in the main working folder, or in the worktree of another session, by way of a link', async (t) => {
+  const place = repository(t);
+  const { base, repo, git } = place;
+  const { hub, start } = bench(place);
+  fs.mkdirSync(path.join(repo, 'sub'));
+  const other = await worktreeFor(repo, 'other');
+  fs.mkdirSync(path.join(other, 'inner'));
+  const places = { main: repo, sub: path.join(repo, 'sub'), git: path.join(repo, '.git'), theirs: other, inner: path.join(other, 'inner') };
+  for (const [title, target] of Object.entries(places)) link(target, path.join(base, `app-${title}`));
+  link(path.join(base, 'app-main'), path.join(base, 'app-twice'));
+  for (const title of [...Object.keys(places), 'twice']) {
+    const result = await start(repo, title);
+    assert.ok(!result.ok && /已经存在/.test(result.reason) && result.reason.includes(`app-${title}`), title);
+    assert.equal(git('branch', '--list', title), '', title);
+  }
+  assert.equal(hub.size, 0);
+});
+
+test('D26: the main working folder is refused under its own name too', async (t) => {
+  const { base, repo } = repository(t);
+  const short = path.join(base, 'ap'); // a worktree whose name is the start of the name of the main folder
+  fs.renameSync(repo, path.join(base, 'ap-main'));
+  execFileSync('git', ['-C', path.join(base, 'ap-main'), 'worktree', 'add', '-q', '-b', 'side', short]);
+  await assert.rejects(worktreeFor(short, 'main'), { code: 'folder-taken' });
+});
+
+test('D26: a worktree of this repository that was moved, with a link in its place, is still used', async (t) => {
+  const { base, repo, git } = repository(t);
+  const folder = await worktreeFor(repo, 'moved');
+  const elsewhere = path.join(base, 'elsewhere');
+  git('worktree', 'move', folder, elsewhere);
+  link(elsewhere, folder);
+  assert.equal(await worktreeFor(repo, 'moved'), folder);
+});
+
 test('outside a repository there is a plain refusal', async (t) => {
   const place = repository(t);
   const { base } = place;
@@ -159,4 +210,17 @@ test('a worktree that is ready only when the app is quitting starts no agent', a
   assert.equal(result.ok, false);
   assert.equal(hub.size, 0);
   assert.deepEqual(vault.sessions, []);
+});
+
+test('a repository reached by a path in another case leads to the same worktree', async (t) => {
+  const { repo, base } = repository(t);
+  const folder = await worktreeFor(repo, 'fix');
+  // As on a file system that ignores case: what is there is spelled App-fix, and was asked for as app-fix.
+  const { native } = fs.realpathSync;
+  t.mock.method(fs.realpathSync, 'native', (target: string) => (target === folder ? path.join(base, 'App-fix') : native(target)));
+  const { existsSync } = fs;
+  const asked: string[] = [];
+  t.mock.method(fs, 'existsSync', (target: string) => (asked.push(target), existsSync(target)));
+  await worktreeFor(repo, 'fix').catch(() => {});
+  assert.ok(asked.length > 0 && asked.every((target) => path.basename(target) === 'app-fix'), asked.join());
 });

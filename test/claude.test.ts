@@ -16,7 +16,7 @@ function tracked() {
     },
     save() {},
     hookConfig: () => '',
-    tokenTaken: () => false,
+    holderOf: () => null,
   };
   const tracker = new ClaudeTracker(port);
   const event = (hook_event_name: string, more = {}) => tracker.hookEvent({ hook_event_name, session_id: 'c', ...more });
@@ -145,5 +145,43 @@ test('a question to the user outlasts other tools as well', () => {
   event('PostToolUseFailure', { tool_name: 'Read', tool_input: {} });
   assert.equal(view.phase, 'blocked');
   event('PostToolUse', question);
+  assert.equal(view.phase, 'working');
+});
+
+const REFUSED = '\x1b[H\r\x1b[1B Did not run 1 call\r\x1b[1B  ⎿  Interrupted · What should Claude do instead?';
+for (const key of ['3', '4', '\r']) {
+  test(`choosing "No" in a permission dialog with ${JSON.stringify(key)} ends the turn`, () => {
+    const { view, tracker, askPermission } = tracked();
+    askPermission();
+    tracker.typed(key);
+    tracker.output('\x1b(B\x0f\x1b[?2004h');
+    assert.equal(view.phase, 'blocked');
+    tracker.output(REFUSED); // as recorded from Claude Code: no hook event, and no new title
+    assert.equal(view.phase, 'finished');
+  });
+}
+
+test('approving does not end the turn, even when an older refusal is drawn again', () => {
+  const { view, tracker, event, askPermission } = tracked();
+  askPermission();
+  tracker.typed('1');
+  tracker.output('\x1b]0;◐ Mock title\x07');
+  tracker.output(REFUSED);
+  assert.equal(view.phase, 'blocked');
+  event('PostToolUse', { tool_name: 'Bash' });
+  assert.equal(view.phase, 'working');
+  askPermission();
+  tracker.typed('1');
+  tracker.output('\x1b]0;✳ Mock title\x07'); // a title at rest proves nothing after this key
+  assert.equal(view.phase, 'blocked');
+});
+
+test('an answered question is over although its event carries the answers as well', () => {
+  const { view, event } = tracked();
+  const questions = [{ question: 'Pick a color?', options: [{ label: 'Red' }] }];
+  event('UserPromptSubmit', { prompt: 'x' });
+  event('PreToolUse', { tool_name: 'AskUserQuestion', tool_input: { questions } });
+  event('PermissionRequest', { tool_name: 'AskUserQuestion', tool_input: { questions } });
+  event('PostToolUse', { tool_name: 'AskUserQuestion', tool_input: { questions, answers: { 'Pick a color?': 'Red' }, annotations: {} } });
   assert.equal(view.phase, 'working');
 });

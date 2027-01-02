@@ -76,6 +76,20 @@ export function storeAgent(prefs: Prefs, incoming: AgentSpec): Partial<Prefs> {
   return { userAgents };
 }
 
+/**
+ * Two sets of changes to the stock agents in one. Where both changed a field the later change counts. Each set holds
+ * all fields of an agent, as it was saved: those with their usual value have not been changed.
+ */
+export function mergeTweaks(earlier: Prefs['stockTweaks'], later: Prefs['stockTweaks']): Prefs['stockTweaks'] {
+  const merged = { ...earlier, ...later };
+  for (const id of Object.keys(merged)) {
+    const usual = STOCK.find((spec) => spec.id === id);
+    const changed = Object.entries(later[id] ?? {}).filter(([name, value]) => value !== usual?.[name as keyof AgentSpec]);
+    merged[id] = { ...later[id], ...earlier[id], ...Object.fromEntries(changed) };
+  }
+  return merged;
+}
+
 export function removeAgent(prefs: Prefs, id: string): Partial<Prefs> {
   return { userAgents: prefs.userAgents.filter((spec) => spec.id !== id) };
 }

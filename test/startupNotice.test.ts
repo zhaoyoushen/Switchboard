@@ -4,12 +4,14 @@ import { test } from 'node:test';
 import { boot } from './entry';
 
 test('the message about a damaged state file leaves the app usable, while open and after', async (t) => {
-  const { boxes, call, calls, agents, quit } = await boot(t, 'linux', {}, (file) => {
+  const { boxes, call, tell, calls, agents, quit } = await boot(t, 'linux', {}, (file) => {
     fs.copyFileSync(file, `${file}.bak`);
     fs.writeFileSync(file, '{bad');
   });
-  assert.equal(boxes.length, 1);
-  assert.equal(boxes[0].args.length, 1); // a parent window would make it modal
+  assert.equal(boxes.length, 0); // the page shows it
+  const [notice, ...more] = await call('notice.all');
+  assert.match(notice.detail, /switchboard\.json\.bak/);
+  assert.deepEqual(more, []);
 
   const use = async (text: string) => {
     await call('session.input', 'one', text);
@@ -19,10 +21,10 @@ test('the message about a damaged state file leaves the app usable, while open a
   };
   assert.equal(agents.size, 2); // the saved sessions run although nobody has answered
   await use('while open');
-  assert.equal(boxes[0].open, true);
-  boxes[0].dismiss();
+  assert.deepEqual(await call('notice.all'), [notice]); // also after loading the page again
+  tell('notice.dismiss', notice.id);
+  assert.deepEqual(await call('notice.all'), []);
   await use('afterwards');
   assert.equal((await call('session.all')).length, 4);
-  assert.equal(boxes.length, 1);
   quit();
 });

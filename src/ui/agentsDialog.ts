@@ -1,6 +1,6 @@
-import { CUSTOM_AGENT_TEMPLATE, MIN_SETTLE_MS, type AgentSpec } from '../common/model';
-import { agentOf, backend, noteText, refreshAgents, state, t } from './app';
-import { byId, make } from './dom';
+import { CUSTOM_AGENT_TEMPLATE, MAX_SETTLE_MS, MIN_SETTLE_MS, type AgentSpec } from '../common/model';
+import { agentOf, backend, confirmed, noteText, refreshAgents, state, t } from './app';
+import { byId, make, showTop } from './dom';
 
 /** Hooks report the state exactly; only the other detectors use the pattern and the timeout. */
 const guesses = (spec: AgentSpec) => spec.detector !== 'hooks';
@@ -43,8 +43,10 @@ export class AgentsDialog {
 
   async open(selectId?: string) {
     await refreshAgents();
-    if (!this.dialog.open) this.dialog.showModal();
+    const opening = !this.dialog.open;
+    if (opening) this.dialog.showModal();
     this.edit(agentOf(selectId ?? this.draft?.id ?? '') ?? state.agents[0]);
+    if (opening) showTop(this.dialog);
   }
 
   /** The language changed while the dialog is showing. */
@@ -119,7 +121,9 @@ export class AgentsDialog {
         return this.refuse(inputs.pattern, t('agents.badPattern', { why: err.message }));
       }
       settleMs = Number(inputs.settle.value); // 0 when empty or not a number
-      if (!(settleMs >= MIN_SETTLE_MS)) return this.refuse(inputs.settle, t('agents.badSettle', { min: MIN_SETTLE_MS }));
+      if (!(settleMs >= MIN_SETTLE_MS && settleMs <= MAX_SETTLE_MS)) {
+        return this.refuse(inputs.settle, t('agents.badSettle', { min: MIN_SETTLE_MS, max: MAX_SETTLE_MS }));
+      }
     }
 
     const spec: AgentSpec = {
@@ -146,7 +150,7 @@ export class AgentsDialog {
 
   private async remove() {
     const draft = this.draft;
-    if (!draft || draft.stock || !confirm(t('agents.confirmRemove', { name: draft.label }))) return;
+    if (!draft || draft.stock || !(await confirmed(t('agents.confirmRemove', { name: draft.label })))) return;
     state.agents = await backend.call('agent.remove', draft.id);
     this.edit(state.agents[0]);
     this.changed();

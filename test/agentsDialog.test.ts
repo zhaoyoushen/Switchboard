@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { test } from 'node:test';
-import { agentSpec, agentViews, storeAgent } from '../src/backend/agents/catalog';
-import { DEFAULT_PREFS, type AgentSpec, type Prefs } from '../src/common/model';
+import { agentSpec, agentViews, removeAgent, storeAgent } from '../src/backend/agents/catalog';
+import { CUSTOM_AGENT_TEMPLATE, DEFAULT_PREFS, type AgentSpec, type Prefs } from '../src/common/model';
 
 const PAGE = fs.readFileSync('src/ui/index.html', 'utf8');
 
@@ -26,6 +26,9 @@ class FakeElement {
     this.listeners[name]?.({ preventDefault() {} });
   }
   append() {}
+  querySelectorAll() {
+    return [];
+  }
   replaceChildren(...children: unknown[]) {
     this.children = children;
   }
@@ -41,14 +44,14 @@ class FakeElement {
 const bridge = { call: async (_name: string, _arg: unknown): Promise<unknown> => undefined };
 
 /** The dialog, open on agent `id`, with the real main-process code behind it. */
-async function openDialog(id: string, locale: 'zh' | 'en' = 'en') {
+async function openDialog(id: string, locale: 'zh' | 'en' = 'en', saved: Partial<Prefs> = {}) {
   const elements = new Map<string, FakeElement>();
   const element = (name: string) => {
     if (!PAGE.includes(`id="${name}"`)) return null;
     if (!elements.has(name)) elements.set(name, new FakeElement());
     return elements.get(name)!;
   };
-  let prefs: Prefs = { ...structuredClone(DEFAULT_PREFS), locale };
+  let prefs: Prefs = { ...structuredClone(DEFAULT_PREFS), ...saved, locale };
   const saves: AgentSpec[] = [];
   const answers: Record<string, (arg: any) => unknown> = {
     'prefs.get': () => prefs,
@@ -59,6 +62,15 @@ async function openDialog(id: string, locale: 'zh' | 'en' = 'en') {
       return agentViews(prefs);
     },
   };
+  const questions: string[] = [];
+  let answer = true;
+  Object.assign(answers, {
+    'agent.remove': (id: string) => {
+      prefs = { ...prefs, ...removeAgent(prefs, id) };
+      return agentViews(prefs);
+    },
+    'dialog.confirm': (question: string) => (questions.push(question), answer),
+  });
   bridge.call = async (name, arg) => answers[name](arg);
   const page = { getElementById: element, createElement: () => new FakeElement() };
   Object.assign(globalThis, { window: { switchboard: bridge }, document: page });
@@ -74,7 +86,12 @@ async function openDialog(id: string, locale: 'zh' | 'en' = 'en') {
     field('form').fire('submit');
     await new Promise((resolve) => setImmediate(resolve));
   };
-  return { field, save, saves, problem: () => field('problem').textContent, stored: (which: string) => agentSpec(prefs, which)! };
+  const remove = async (agreed: boolean) => {
+    answer = agreed;
+    field('remove').fire('click');
+    await new Promise((resolve) => setImmediate(resolve));
+  };
+  return { field, save, saves, remove, questions, own: () => prefs.userAgents.map(({ id, exe }) => ({ id, exe })), problem: () => field('problem').textContent, stored: (which: string) => agentSpec(prefs, which)! };
 }
 
 test('the browser does not check the agent form: it would refuse hidden fields without a word', () => {
@@ -116,6 +133,7 @@ const REFUSED: [field: string, value: string, zh: RegExp, en: RegExp][] = [
   ['settle', '499', /^安静多久.*500/, /^Silence.*500/],
   ['settle', '', /^安静多久.*500/, /^Silence.*500/],
   ['settle', '-1000', /^安静多久.*500/, /^Silence.*500/],
+  ['settle', '3600001', /^安静多久.*3600000/, /^Silence.*3600000/],
 ];
 for (const [name, value, zh, en] of REFUSED) {
   for (const [locale, wording] of [['zh', zh], ['en', en]] as const) {
@@ -130,3 +148,49 @@ for (const [name, value, zh, en] of REFUSED) {
     });
   }
 }
+
+test('D20: a silence of an hour is accepted; a longer one saved earlier stays as it is until the agent is edited', async () => {
+  const own = await openDialog('codex');
+  own.field('settle').value = '3600000';
+  await own.save();
+  assert.equal(own.stored('codex').settleMs, 3_600_000);
+
+  const old = await openDialog('codex', 'en', { stockTweaks: { codex: { settleMs: 2_147_484_000 } } });
+  assert.equal(old.field('settle').value, '2147484000');
+  await old.save();
+  assert.match(old.problem(), /3600000/);
+  assert.equal(old.stored('codex').settleMs, 2_147_484_000);
+});
+
+const OWN = ['a', 'b'].map((id) => ({ ...CUSTOM_AGENT_TEMPLATE, id, label: id.toUpperCase(), exe: id, tag: id }));
+
+test('a custom agent is edited in its place, and keeps its id', async () => {
+  const { field, save, stored, own } = await openDialog('a', 'en', { userAgents: OWN });
+  assert.equal(field('exe').value, 'a');
+  field('exe').value = 'aider';
+  field('label').value = 'Aider';
+  field('settle').value = '900';
+  await save();
+  assert.deepEqual(own(), [{ id: 'a', exe: 'aider' }, { id: 'b', exe: 'b' }]);
+  const { label, settleMs, stock } = stored('a');
+  assert.deepEqual({ label, settleMs, stock }, { label: 'Aider', settleMs: 900, stock: false });
+  assert.equal(field('exe').value, 'aider'); // still the one shown
+});
+
+test('a custom agent is deleted once the user agrees, and only that one', async () => {
+  const { remove, questions, own, field } = await openDialog('a', 'en', { userAgents: OWN });
+  await remove(false);
+  assert.equal(own().length, 2);
+  await remove(true);
+  assert.deepEqual(own(), [{ id: 'b', exe: 'b' }]);
+  assert.equal(questions.length, 2);
+  assert.match(questions[0], /A/);
+  assert.equal(field('exe').value, 'claude'); // the first agent takes its place
+});
+
+test('a stock agent cannot be deleted', async () => {
+  const { remove, questions, field } = await openDialog('codex');
+  assert.equal(field('remove').hidden, true);
+  await remove(true);
+  assert.deepEqual(questions, []);
+});

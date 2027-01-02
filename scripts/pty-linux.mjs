@@ -5,14 +5,19 @@
 // any machine. Its version and checksum are fixed here, so each build gives the same requirement.
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { patched } from './pty-patch.mjs';
 
 const GLIBC = '2.28';
 const ZIG = '0.17.1';
 const SHA256 = '3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a';
 
 if (process.platform !== 'linux' || process.arch !== 'x64') throw new Error('the Linux package is built on Linux x64');
+
+const source = 'node_modules/node-pty/src/unix/pty.cc';
+const { version } = JSON.parse(readFileSync('node_modules/node-pty/package.json', 'utf8'));
+writeFileSync(source, patched(readFileSync(source, 'utf8'), version));
 
 const name = `zig-x86_64-linux-${ZIG}`;
 const cache = resolve('node_modules/.cache/switchboard');

@@ -1,6 +1,6 @@
 import { keyed } from '../../common/locale';
-import { EscapeScanner } from '../terminal/escape';
-import { latestRollout } from './codexRollout';
+import { MAX_SETTLE_MS } from '../../common/model';
+import { EscapeScanner, type TermSignal } from '../terminal/escape';
 import { Tracker, type SessionPort } from './tracker';
 
 // Output that follows these events closely is the terminal talking to itself, not the agent working.
@@ -15,44 +15,27 @@ const PROMPT_WINDOW = 800;
 /**
  * For agents without hooks. The agent counts as working while it keeps printing, and as done once it
  * has been silent for a while; a desktop notification (OSC) or a match of the "waiting" pattern
- * refines that. With `codex` set, bells are ignored and the Codex conversation id is looked up
- * so the session can be resumed.
+ * refines that.
  */
 export class ActivityTracker extends Tracker {
   private readonly scanner = new EscapeScanner();
   private readonly waiting: RegExp | null;
+  /** The agent says itself what it is doing: nothing is guessed. */
+  protected exact = false;
   /** Nothing is judged before the user has submitted something. */
   private live = false;
-  private bornAt = 0;
   private deafUntil = 0;
   private recent = '';
   private settle: NodeJS.Timeout | null = null;
 
-  constructor(
-    port: SessionPort,
-    private readonly codex: boolean,
-  ) {
+  constructor(port: SessionPort) {
     super(port);
     this.waiting = compile(port.spec.promptPattern);
-  }
-
-  resumable() {
-    return this.codex && this.port.view.resumeToken !== '';
-  }
-
-  launchArgs(resume: boolean) {
-    return resume && this.resumable() ? ['resume', this.port.view.resumeToken] : [];
-  }
-
-  resumeRejected() {
-    this.port.view.resumeToken = '';
-    this.port.save();
   }
 
   started() {
     this.live = false;
     this.recent = '';
-    this.bornAt = Date.now();
     this.deafFor(AFTER_START_MS);
   }
 
@@ -62,28 +45,43 @@ export class ActivityTracker extends Tracker {
 
   typed(data: string) {
     this.deafFor(AFTER_KEYSTROKE_MS);
-    if (!/[\r\n]/.test(data)) return;
+    const blocked = this.port.view.phase === 'blocked';
+    if (!this.submits(data) && !(blocked && this.answers(data))) return;
     this.live = true;
+    this.recent = ''; // what was asked before has been dealt with
     // Enter while blocked is the user approving or answering: the agent carries on.
-    if (this.port.view.phase === 'blocked') {
-      this.port.report('working', null);
-      this.watchForSilence();
-    }
+    if (blocked) this.port.report('working', null);
+    // Also when nothing more is heard: a question may follow at once, and pass for the echo.
+    this.watchForSilence();
   }
 
   output(chunk: string) {
     const { text, signals } = this.scanner.scan(chunk);
-    for (const signal of signals) {
-      if (signal.type === 'notice') this.noticed(signal.text);
-      else if (!this.codex && this.live) this.port.report('blocked', keyed('note.bell'), true);
-    }
+    for (const signal of signals) this.heard(signal);
     if (text) this.recent = (this.recent + text).slice(-RECENT_TEXT);
 
-    if (!this.live || !chunk || Date.now() < this.deafUntil) return;
+    if (this.exact || !this.live || !chunk || Date.now() < this.deafUntil) return;
     const phase = this.port.view.phase;
     if (phase !== 'working' && phase !== 'blocked') this.port.report('working', null);
     this.watchForSilence();
   }
+
+  /** Does this send something to the agent? (Not a pasted text or a line break: those begin with an escape.) */
+  protected submits(data: string) {
+    return /[\r\n]/.test(data) && !data.startsWith('\x1b');
+  }
+
+  /** Does this answer what the agent is waiting for? */
+  protected answers(data: string) {
+    return this.submits(data);
+  }
+
+  protected heard(signal: TermSignal) {
+    if (signal.type === 'notice') this.noticed(signal.text);
+    else if (signal.type === 'bell' && this.live) this.port.report('blocked', keyed('note.bell'), true);
+  }
+
+  protected turnEnded() {}
 
   stop() {
     if (this.settle) clearTimeout(this.settle);
@@ -100,15 +98,16 @@ export class ActivityTracker extends Tracker {
     this.settle = setTimeout(() => {
       this.settle = null;
       this.wentQuiet();
-    }, Math.max(0, this.port.spec.settleMs));
+    }, Math.min(MAX_SETTLE_MS, Math.max(0, this.port.spec.settleMs)));
   }
 
   private wentQuiet() {
-    if (this.port.view.phase !== 'working') return;
+    const phase = this.port.view.phase;
+    if (phase === 'blocked' || phase === 'ended') return;
     const question = this.pendingQuestion();
     if (question) this.port.report('blocked', { kind: 'plain', text: question.slice(0, 160) });
-    else this.port.report('finished');
-    this.captureCodexId();
+    else if (phase === 'working') this.port.report('finished');
+    this.turnEnded();
   }
 
   /** The last line near the bottom of the screen that looks like a question, if any. */
@@ -133,15 +132,7 @@ export class ActivityTracker extends Tracker {
       return;
     }
     this.port.report('finished', message ? { kind: 'plain', text: message } : undefined);
-    this.captureCodexId();
-  }
-
-  private captureCodexId() {
-    if (!this.codex || this.port.view.resumeToken) return;
-    const id = latestRollout(this.port.view.dir, this.bornAt, (token) => this.port.tokenTaken(token));
-    if (!id) return;
-    this.port.view.resumeToken = id;
-    this.port.save();
+    this.turnEnded();
   }
 }
 

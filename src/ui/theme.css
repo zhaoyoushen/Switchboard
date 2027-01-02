@@ -402,13 +402,12 @@ code {
 #stage {
   position: relative;
   flex: 1;
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr);
   min-width: 0;
 }
 
 #bar {
-  flex: none;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -416,6 +415,20 @@ code {
   overflow: hidden;
   padding: 6px 10px;
   border-bottom: 1px solid var(--line);
+}
+
+/* One line whatever the width: the note about the filter gives way, and details go in narrow windows (below). */
+#bar > * {
+  flex: none;
+  white-space: nowrap;
+}
+
+#bar > .grow {
+  flex: 1;
+}
+
+#view-switch span {
+  margin-left: 4px;
 }
 
 #row-height {
@@ -426,14 +439,40 @@ code {
   max-width: 110px;
 }
 
-#filter-note {
+#bar > #filter-note {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
   color: var(--ask);
   font-size: 12px;
+  text-overflow: ellipsis;
+}
+
+@media (width < 900px) {
+  #matrix-presets {
+    display: none;
+  }
+
+  #row-height {
+    width: 90px;
+  }
+}
+
+@media (width < 1000px) {
+  /* they change nothing that can be seen while a tile is maximised */
+  #bar:has(~ #board.zooming) :is(#matrix-box, #row-height-box) {
+    display: none;
+  }
+}
+
+@media (width < 760px) {
+  #view-switch span {
+    display: none;
+  }
 }
 
 #blank {
-  position: absolute;
-  inset: var(--bar-height) 0 0;
+  grid-area: 2 / 1;
   display: grid;
   place-items: center;
   color: var(--ink-soft);
@@ -448,10 +487,57 @@ code {
   font-weight: 400;
 }
 
+/* ── Notices: what has to be confirmed, below the board ── */
+
+#notices {
+  grid-area: 3 / 1;
+  display: flex;
+  flex-direction: column;
+  max-height: 45vh;
+  margin: 0 10px 10px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--ask);
+  border-radius: 8px;
+  background: var(--surface-2);
+}
+
+/* When there are several they share the room: every heading and button stays in view, and the texts scroll. */
+#notices section {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 8px 12px;
+}
+
+#notices section + section {
+  border-top: 1px solid var(--line);
+}
+
+#notices header {
+  flex: none;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+#notices button {
+  flex: none;
+}
+
+#notices p {
+  min-height: 0;
+  margin: 4px 0 0;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  user-select: text;
+}
+
 /* ── Board ── */
 
 #board {
-  flex: 1;
+  grid-area: 2 / 1;
   display: grid;
   align-content: start;
   gap: 10px;
@@ -558,6 +644,12 @@ code {
   white-space: nowrap;
 }
 
+/* When there is not enough room, the directory and the heading give way first, the name last. */
+.ordinal,
+.tile-clock {
+  flex: none;
+}
+
 .ordinal {
   min-width: 14px;
   color: var(--ink-soft);
@@ -575,7 +667,12 @@ code {
 }
 
 .tile-name {
+  flex: 0 1 auto;
+  min-width: 3em;
+  max-width: 50%;
+  overflow: hidden;
   font-weight: 600;
+  text-overflow: ellipsis;
 }
 
 .tile-heading,
@@ -589,6 +686,8 @@ code {
 .tile-heading,
 .tile-dir,
 .tile-note {
+  flex-shrink: 4;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -625,9 +724,11 @@ code {
   flex: none;
   display: flex;
   gap: 4px;
+  margin-left: auto;
 }
 
 .tile-tools button {
+  min-width: 18px;
   height: 22px;
   padding: 0 7px;
   border-color: transparent;
@@ -650,6 +751,7 @@ code {
   position: relative;
   flex: 1;
   min-height: 0;
+  overflow: hidden;
   background: var(--surface-0);
 }
 
@@ -677,13 +779,19 @@ code {
   display: flex;
   align-items: center;
   gap: 8px;
+  max-width: calc(100% - 12px);
   padding: 6px 10px;
   border: 1px solid var(--line);
   border-radius: 8px;
   background: rgb(27 30 36 / 92%);
+  white-space: nowrap;
 }
 
-/* In dense grids tiles get narrow: shed the secondary details, keep lamp, name and buttons. */
+.tile-ended .narrow {
+  display: none;
+}
+
+/* In dense grids tiles get narrow: shed the details one after the other, down to the lamp and the close button. */
 @container (max-width: 560px) {
   .tile-dir,
   .tile-heading {
@@ -702,8 +810,80 @@ code {
     padding: 4px 6px;
   }
 
+  .tile-name {
+    max-width: none;
+  }
+
   .tile-tools button {
     padding: 0 4px;
+  }
+}
+
+@container (max-width: 260px) {
+  .tile-clock,
+  .tile-ended > .wide {
+    display: none;
+  }
+
+  .tile-name {
+    min-width: 0;
+  }
+
+  .tile-ended {
+    right: 6px;
+    bottom: 6px;
+    padding: 6px;
+  }
+}
+
+@container (max-width: 180px) {
+  .agent-tag,
+  .tile-tools .zoom {
+    display: none;
+  }
+
+  .tile-tools button {
+    padding: 0 3px;
+  }
+}
+
+@container (max-width: 110px) {
+  .tile-name,
+  .tile-ended .wide {
+    display: none;
+  }
+
+  .tile-bar {
+    gap: 4px;
+    padding: 4px 3px;
+  }
+
+  .tile-tools {
+    gap: 2px;
+  }
+
+  .tile-ended {
+    padding: 0;
+    border: none;
+  }
+
+  .tile-ended button {
+    padding: 0 5px;
+  }
+
+  .tile-ended .narrow {
+    display: inline;
+  }
+}
+
+@container (max-width: 64px) {
+  .tile-tools .reboot {
+    display: none;
+  }
+
+  .tile-bar {
+    gap: 2px;
+    padding: 2px;
   }
 }
 
@@ -726,6 +906,37 @@ dialog::backdrop {
 
 dialog h3 {
   margin: 0 0 14px;
+}
+
+/* In a low window the middle part scrolls; heading, messages and buttons stay in view. */
+dialog.framed[open] {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100vh - 32px);
+  overflow: hidden;
+}
+
+dialog.framed > *,
+.framed form > * {
+  flex: none;
+}
+
+dialog.framed > :is(.scroll, .split, #launch-form),
+.framed form > .scroll {
+  flex: 0 1 auto;
+  min-height: 0;
+}
+
+#launch-form,
+#agent-form {
+  display: flex;
+  flex-direction: column;
+}
+
+.scroll {
+  margin-inline: -6px;
+  padding-inline: 6px; /* room for focus rings */
+  overflow-y: auto;
 }
 
 dialog label {
@@ -774,8 +985,11 @@ dialog .buttons {
 dialog .problem {
   min-height: 18px;
   margin: 0 0 6px;
+  max-height: 40vh;
+  overflow-y: auto;
   color: var(--busy);
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 dialog table {
@@ -814,6 +1028,11 @@ dialog td:first-child {
   flex-direction: column;
   gap: 8px;
   width: 200px;
+  min-height: 0;
+}
+
+#agent-add {
+  flex: none;
 }
 
 #agent-list {
@@ -915,9 +1134,20 @@ dialog td:first-child {
   margin: 0;
 }
 
-#ext-search {
-  width: 280px;
+.ext-top > :is(h3, .toggle-group, button) {
+  flex: none;
+  white-space: nowrap;
+}
+
+.ext-top > #ext-search {
+  flex: 1 1 280px;
+  min-width: 120px;
+  max-width: 280px;
   padding: 5px 8px;
+}
+
+.ext-top > .grow {
+  flex: 1 1 0;
 }
 
 .ext-page {
@@ -927,18 +1157,53 @@ dialog td:first-child {
   min-height: 0;
 }
 
+/* Takes a second line when there is not enough room. */
 .ext-tools {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: 6px 10px;
   min-height: 28px;
   margin-bottom: 8px;
   font-size: 12px;
 }
 
+.ext-tools .field {
+  min-width: 0;
+}
+
+.ext-tools .field > span {
+  flex: none;
+}
+
 .ext-tools select {
-  max-width: 320px;
+  min-width: 96px;
+  max-width: 160px;
   padding: 3px 6px;
+  text-overflow: ellipsis;
+}
+
+#market-reach {
+  max-width: 220px;
+}
+
+#market-project {
+  max-width: 200px;
+}
+
+/* What belongs to the right moves to the second line as a whole. */
+.ext-side {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-left: auto;
+}
+
+.ext-side.flexible {
+  flex: 1 1 240px;
+  min-width: 0;
 }
 
 .ext-tools button {
@@ -955,6 +1220,18 @@ dialog td:first-child {
 
 .ext-tools .cli-line {
   max-width: 380px;
+}
+
+@media (width < 900px) {
+  #market-range {
+    display: none;
+  }
+}
+
+@media (width < 720px) {
+  .ext-top h3 {
+    display: none;
+  }
 }
 
 .cli-line.warn {
@@ -1126,6 +1403,14 @@ dialog td:first-child {
   display: flex;
   align-items: center;
   gap: 4px;
+}
+
+/* A plugin has the most buttons: in a small window they get a line of their own. */
+@media (width < 760px) {
+  .row.plugin .row-acts {
+    grid-column: 1 / -1;
+    justify-self: end;
+  }
 }
 
 .row-acts button {

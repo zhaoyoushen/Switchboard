@@ -1,6 +1,6 @@
 import type { AgentView, SessionView } from '../common/model';
 import { agentOf, backend, noteText, refreshAgents, state, t } from './app';
-import { byId, fillSelect, option } from './dom';
+import { byId, fillSelect, option, showTop } from './dom';
 import { onWindows } from './platform';
 
 interface Wiring {
@@ -20,6 +20,8 @@ export class LaunchDialog {
   private readonly extra = byId<HTMLInputElement>('launch-extra');
   private readonly problem = byId('launch-problem');
   private readonly go = byId<HTMLButtonElement>('launch-go');
+  /** Counts the openings: a worktree can take longer to make than the user keeps the dialog open. */
+  private opening = 0;
 
   constructor(private readonly wiring: Wiring) {
     if (!onWindows()) this.dir.placeholder = '/path/to/repo';
@@ -48,8 +50,9 @@ export class LaunchDialog {
     this.worktree.checked = false;
     this.extra.value = '';
     this.problem.textContent = '';
-    this.dialog.showModal();
-    this.title.focus();
+    this.go.disabled = false;
+    this.opening++;
+    showTop(this.dialog, this.title);
   }
 
   /** The agent list or the language changed while the dialog is showing. */
@@ -81,24 +84,27 @@ export class LaunchDialog {
   private async submit() {
     this.problem.textContent = '';
     this.go.disabled = true;
+    const { opening } = this;
+    const request = {
+      agent: this.agent.value,
+      title: this.title.value,
+      dir: this.dir.value,
+      worktree: this.worktree.checked,
+      extraArgs: this.extra.value,
+    };
     try {
-      const result = await backend.call('session.launch', {
-        agent: this.agent.value,
-        title: this.title.value,
-        dir: this.dir.value,
-        worktree: this.worktree.checked,
-        extraArgs: this.extra.value,
-      });
+      const result = await backend.call('session.launch', request);
+      const current = opening === this.opening; // else the dialog is being filled in for another session
       if (!result.ok) {
-        this.problem.textContent = result.reason;
+        if (current) this.problem.textContent = result.reason;
         return;
       }
-      state.prefs.recentDir = this.dir.value.trim();
-      state.prefs.recentAgent = this.agent.value;
-      this.dialog.close();
+      state.prefs.recentDir = request.dir.trim();
+      state.prefs.recentAgent = request.agent;
+      if (current) this.dialog.close();
       this.wiring.launched(result.session);
     } finally {
-      this.go.disabled = false;
+      if (opening === this.opening) this.go.disabled = false;
     }
   }
 }

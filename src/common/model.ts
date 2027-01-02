@@ -42,7 +42,7 @@ export type LaunchResult = { ok: true; session: SessionView } | { ok: false; rea
 /**
  * How Switchboard learns what an agent is doing:
  *  hooks     – Claude Code HTTP hooks (exact)
- *  codex     – OSC 9 terminal notifications, backed by output activity
+ *  codex     – what Codex announces through the terminal, backed by output activity
  *  heuristic – output activity, the terminal bell and a "waiting" pattern (a guess)
  */
 export type DetectorKind = 'hooks' | 'codex' | 'heuristic';
@@ -86,6 +86,19 @@ export const CUSTOM_AGENT_TEMPLATE: Omit<AgentSpec, 'id' | 'label' | 'exe'> = {
 
 /** The shortest silence that may count as the end of a turn. */
 export const MIN_SETTLE_MS = 500;
+/** And the longest, an hour. (Beyond 2^31 ms a timer would fire at once.) */
+export const MAX_SETTLE_MS = 3_600_000;
+
+/** A whole id, or one cut short with dots. Some versions draw a spinner behind it. */
+const THREAD_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-(?:[0-9a-f]{12}|[0-9a-f]{1,11}(?=\.{3}))(?=\.{0,3}(?: [^\p{L}\p{N}]+)?$)/iu;
+
+/** The id, cut short, of the Codex conversation that a terminal title ends with (see detect/codex.ts). */
+export function codexThreadIn(title: string): string | null {
+  return THREAD_ID.exec(title.split(' | ').at(-1)!)?.[0].toLowerCase() ?? null;
+}
+
+/** A title without such ids, which mean nothing to a reader. */
+export const withoutThreadId = (title: string) => title.split(' | ').filter((part) => !THREAD_ID.test(part)).join(' | ');
 
 // ── Preferences ─────────────────────────────────────────────────────────────
 

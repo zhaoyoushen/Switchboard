@@ -47,7 +47,7 @@ function fakeSession(t: TestContext, overrides: { spec?: Partial<AgentSpec>; sav
     say: (key) => key,
     specFor: () => spec,
     hookConfig: () => '',
-    tokenTaken: () => false,
+    holderOf: () => null,
     remember: (entry) => remembered.push(entry),
     onOutput: () => {},
     onChange: (view) => views.push(view),

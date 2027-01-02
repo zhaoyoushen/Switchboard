@@ -1,7 +1,7 @@
 import { FitAddon } from '@xterm/addon-fit';
 import { WebLinksAddon } from '@xterm/addon-web-links';
 import { Terminal } from '@xterm/xterm';
-import type { SessionView } from '../common/model';
+import { withoutThreadId, type SessionView } from '../common/model';
 import { agentOf, backend, keyedText, localize, noteText, t } from './app';
 import { make } from './dom';
 import { pathForRtl, ptyOptions } from './platform';
@@ -66,6 +66,7 @@ export class Tile {
   private readonly dir = make('span', { class: 'tile-dir' });
   private readonly clock = make('span', { class: 'tile-clock' });
   private readonly note = make('span', { class: 'tile-note' });
+  private readonly bar: HTMLElement;
   private readonly body = make('div', { class: 'tile-body' });
   private readonly endedBox: HTMLElement;
   private readonly sizeWatch: ResizeObserver;
@@ -88,11 +89,11 @@ export class Tile {
     const tools = make(
       'div',
       { class: 'tile-tools' },
-      keyedText(make('button', { text: '⤢', click: () => owner.zoomRequested(this) }), { tip: 'tile.zoomTip' }),
-      keyedText(make('button', { text: '↻', click: reboot }), { tip: 'tile.rebootTip' }),
+      keyedText(make('button', { class: 'zoom', text: '⤢', click: () => owner.zoomRequested(this) }), { tip: 'tile.zoomTip' }),
+      keyedText(make('button', { class: 'reboot', text: '↻', click: reboot }), { tip: 'tile.rebootTip' }),
       keyedText(make('button', { class: 'danger', text: '✕', click: () => owner.closeRequested(this) }), { tip: 'tile.closeTip' }),
     );
-    const bar = make('header', { class: 'tile-bar' }, this.lamp, this.ordinal, this.agentTag, this.name, this.heading, this.dir, this.clock, this.note, tools);
+    const bar = (this.bar = make('header', { class: 'tile-bar' }, this.lamp, this.ordinal, this.agentTag, this.name, this.heading, this.dir, this.clock, this.note, tools));
     bar.addEventListener('mousedown', () => this.focus());
 
     // Reordering: drag a header and drop it on another tile to take that tile's place.
@@ -127,8 +128,11 @@ export class Tile {
     this.endedBox = make(
       'div',
       { class: 'tile-ended' },
-      keyedText(make('span'), { text: 'tile.ended' }),
-      keyedText(make('button', { class: 'accent', click: reboot }), { text: 'tile.reboot' }),
+      keyedText(make('span', { class: 'wide' }), { text: 'tile.ended' }),
+      keyedText(
+        make('button', { class: 'accent', click: reboot }, keyedText(make('span', { class: 'wide' }), { text: 'tile.reboot' }), make('span', { class: 'narrow', text: '↻' })),
+        { tip: 'tile.rebootTip' },
+      ),
     );
     this.endedBox.hidden = true;
     this.body.append(mount, this.endedBox);
@@ -170,7 +174,7 @@ export class Tile {
 
     this.root.dataset.phase = view.phase;
     this.lamp.className = `lamp ${view.phase}`;
-    this.name.textContent = view.title;
+    this.name.textContent = this.name.title = this.bar.title = view.title;
     this.agentTag.textContent = agent?.tag ?? '?';
     this.agentTag.title = agent?.label ?? view.agent;
     this.agentTag.style.background = agent?.tint ?? '#555';
@@ -248,7 +252,7 @@ export class Tile {
    * Show it next to the name unless it is just a program name or path.
    */
   private showTerminalTitle(raw: string) {
-    const title = raw.replace(/^[^\p{L}\p{N}]+/u, '').trim();
+    const title = withoutThreadId(raw.replace(/^[^\p{L}\p{N}]+/u, '').trim());
     const dull = title === '' || /^(claude code|codex)$/i.test(title) || /[\\/]/.test(title) || /\.exe$/i.test(title);
     this.heading.textContent = dull ? '' : title;
     this.heading.title = title;

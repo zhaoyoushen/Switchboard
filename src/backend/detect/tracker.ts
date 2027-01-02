@@ -15,8 +15,8 @@ export interface SessionPort {
   report(phase: Phase, note?: Note | null, repeat?: boolean): void;
   /** Persist `view.resumeToken` and `memo`. */
   save(): void;
-  /** Does another session already continue the conversation `token`? */
-  tokenTaken(token: string): boolean;
+  /** The title of another running session in which the Codex conversation `thread` is open, if any. */
+  holderOf(thread: string): string | null;
   /** Path of this session's Claude hook settings file (written on demand). */
   hookConfig(): string;
 }

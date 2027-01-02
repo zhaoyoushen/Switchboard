@@ -13,6 +13,13 @@ import type {
   SessionView,
 } from './model';
 
+/** Something the user has to know, shown until they have confirmed it. */
+export interface Notice {
+  id: number;
+  message: string;
+  detail: string;
+}
+
 /** Requests from the window that get an answer. */
 export interface Calls {
   'session.all'(): SessionView[];
@@ -27,6 +34,8 @@ export interface Calls {
   'prefs.get'(): Prefs;
   'prefs.patch'(patch: Partial<Prefs>): Prefs;
   'dialog.folder'(startAt?: string): string | null;
+  'dialog.confirm'(question: string): boolean;
+  'notice.all'(): Notice[];
   'ext.inventory'(): Inventory;
   'ext.catalog'(cli: Cli, fresh: boolean): CatalogPage;
   'ext.syncMarkets'(cli: Cli): OpOutcome;
@@ -42,6 +51,7 @@ export interface Casts {
   'session.fit'(id: string, cols: number, rows: number): void;
   'session.rest'(id: string): void;
   'shell.reveal'(target: string): void;
+  'notice.dismiss'(id: number): void;
 }
 
 /** Messages pushed to the window. */
@@ -50,6 +60,7 @@ export interface Feeds {
   'session.changed'(view: SessionView): void;
   'session.gone'(id: string): void;
   'session.spotlight'(id: string): void;
+  'notice.changed'(notices: Notice[]): void;
 }
 
 // The name tables double as the allow-lists enforced by the preload script. Declaring them as
@@ -67,6 +78,8 @@ const callNames: Record<keyof Calls, true> = {
   'prefs.get': true,
   'prefs.patch': true,
   'dialog.folder': true,
+  'dialog.confirm': true,
+  'notice.all': true,
   'ext.inventory': true,
   'ext.catalog': true,
   'ext.syncMarkets': true,
@@ -80,12 +93,14 @@ const castNames: Record<keyof Casts, true> = {
   'session.fit': true,
   'session.rest': true,
   'shell.reveal': true,
+  'notice.dismiss': true,
 };
 const feedNames: Record<keyof Feeds, true> = {
   'session.output': true,
   'session.changed': true,
   'session.gone': true,
   'session.spotlight': true,
+  'notice.changed': true,
 };
 
 export const CALLS = new Set<string>(Object.keys(callNames));

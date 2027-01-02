@@ -59,25 +59,42 @@ export function branchNameFor(title: string): string {
   return name && name === plain.replaceAll(' ', '-') ? name : withMark(name, plain);
 }
 
-/** Is there a `folder` whose name differs in upper and lower case only? (Where the file system ignores case.) */
-function otherCase(folder: string): boolean {
+/**
+ * Is there a `folder` whose name ends in `name`, but for upper and lower case? (Where the file system ignores
+ * case.) The start, the name of the repository, may be written either way and still mean the same folder.
+ */
+function otherCase(folder: string, name: string): boolean {
   if (!fs.existsSync(folder)) return false;
-  const wanted = path.basename(folder);
-  const actual = path.basename(fs.realpathSync.native(folder)).normalize('NFC');
-  return actual !== wanted && actual.toLowerCase() === wanted.toLowerCase();
+  const actual = path.basename(fs.realpathSync.native(folder)).normalize('NFC').slice(-name.length);
+  return actual !== name && actual.toLowerCase() === name.toLowerCase();
 }
 
 const realId = (folder: string) => pathId(fs.realpathSync.native(folder));
 
-/** Is `folder` the top of a worktree that belongs to the same repository as `repo`? */
-async function isWorktreeOf(repo: string, folder: string): Promise<boolean> {
+/** What is at `target` itself, also when that is a link to nowhere. */
+function entryAt(target: string): fs.Stats | null {
+  try {
+    return fs.lstatSync(target);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Can a session for `branch` work in `folder`: is it the top of a worktree of the same repository as `repo`? The
+ * main working folder is none: nothing there would be isolated. A link may lead to the worktree of another session,
+ * so it has to be the one with this branch.
+ */
+async function isWorktreeOf(repo: string, folder: string, branch: string): Promise<boolean> {
   const identify = async (at: string) => {
-    const [top, common] = await Promise.all([git(at, 'rev-parse', '--show-toplevel'), git(at, 'rev-parse', '--git-common-dir')]);
-    return top.ok && common.ok ? { top: realId(top.out), common: realId(path.resolve(at, common.out)) } : null;
+    const [top, common, own] = await Promise.all(['--show-toplevel', '--git-common-dir', '--git-dir'].map((what) => git(at, 'rev-parse', what)));
+    if (!top.ok || !common.ok || !own.ok) return null;
+    return { top: realId(top.out), common: realId(path.resolve(at, common.out)), own: realId(path.resolve(at, own.out)) };
   };
   try {
     const [ours, theirs] = await Promise.all([identify(repo), identify(folder)]);
-    return !!ours && !!theirs && theirs.common === ours.common && theirs.top === realId(folder);
+    if (!ours || !theirs || theirs.common !== ours.common || theirs.own === theirs.common || theirs.top !== realId(folder)) return false;
+    return !entryAt(folder)?.isSymbolicLink() || (await git(folder, 'symbolic-ref', '--short', 'HEAD')).out === branch;
   } catch {
     return false; // a file, or a folder that cannot be read
   }
@@ -95,10 +112,10 @@ export async function worktreeFor(dir: string, title: string): Promise<string> {
   const repo = path.normalize(top.out);
   const folderFor = (name: string) => path.join(path.dirname(repo), `${path.basename(repo)}-${name}`);
   let branch = branchNameFor(title);
-  if (otherCase(folderFor(branch))) branch = withMark(branch, plainTitle(title));
+  if (otherCase(folderFor(branch), branch)) branch = withMark(branch, plainTitle(title));
   const folder = folderFor(branch);
-  if (fs.existsSync(folder)) {
-    if (await isWorktreeOf(repo, folder)) return folder;
+  if (entryAt(folder)) {
+    if (await isWorktreeOf(repo, folder, branch)) return folder;
     throw new WorktreeError('folder-taken', folder);
   }
 
