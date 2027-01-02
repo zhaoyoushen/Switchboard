@@ -249,10 +249,10 @@ test('what an earlier version left is named when it takes the place of a damaged
   assert.equal(new Vault(dir, [old]).trouble?.source, old);
 });
 
-/** Makes one file unusable for reading, and for renaming too if `held`, under whatever name it has. */
-function blocked(t: TestContext, file: string, code: string, held: boolean) {
-  const { ino } = fs.statSync(file, { bigint: true });
-  const isIt = (name: unknown) => fs.statSync(String(name), { bigint: true, throwIfNoEntry: false })?.ino === ino;
+/** Makes the files unusable for reading, and for renaming too if `held`, under whatever name they have. Once per test: mocks of mocks outlive it. */
+function blocked(t: TestContext, files: string[], code: string, held: boolean) {
+  const inodes = files.map((file) => fs.statSync(file, { bigint: true }).ino);
+  const isIt = (name: unknown) => inodes.some((ino) => fs.statSync(String(name), { bigint: true, throwIfNoEntry: false })?.ino === ino);
   const mocks = [failing(t, 'readFileSync', code, ([from]) => isIt(from)), failing(t, 'copyFileSync', code, ([from]) => isIt(from))];
   if (held) mocks.push(failing(t, 'renameSync', code, ([from, to]) => isIt(from) || isIt(to)));
   return () => mocks.forEach((m) => m.mock.restore());
@@ -278,8 +278,7 @@ for (const [state, spoil] of Object.entries(breakages)) {
         const saved = fs.readFileSync(backup, 'utf8');
         spoil(file);
         const spoilt = state === 'missing' ? null : fs.readFileSync(file, 'utf8');
-        const freeCopy = blocked(t, backup, code, held);
-        const freeFile = state === 'unreadable' ? blocked(t, file, code, held) : () => {};
+        const free = blocked(t, state === 'unreadable' ? [backup, file] : [backup], code, held);
         const contents = () => fs.readdirSync(dir).map((name) => fs.readFileSync(path.join(dir, name), 'utf8'));
 
         const writes = !held && state !== 'unreadable';
@@ -299,8 +298,7 @@ for (const [state, spoil] of Object.entries(breakages)) {
           vault.close();
           if (writes) added.push(`new${n}`);
         }
-        freeFile(); // the later one first: each puts back what it found
-        freeCopy();
+        free();
         assert.ok(contents().includes(saved), 'the copy is gone');
         if (spoilt) assert.ok(contents().includes(spoilt), 'the state file is gone');
 
