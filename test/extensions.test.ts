@@ -87,6 +87,41 @@ test('a CLI that hangs is ended, with what it started, and answered for', async 
   assert.equal(alive(), false);
 });
 
+test('links in a skill stay links, also those that lead nowhere; nothing from outside is copied', () => {
+  const outside = path.join(home, 'outside');
+  fs.mkdirSync(outside);
+  fs.writeFileSync(path.join(outside, 'private.txt'), 'private');
+  const real = path.join(home, 'repo', 'linked');
+  const doc = skill(path.join(real), 'text', 'disable-model-invocation: true\n');
+  fs.mkdirSync(path.join(real, 'sub'));
+  const links: [name: string, leadsTo: string, goal: string][] = [
+    ['gone', path.join(home, 'nowhere'), path.join(home, 'nowhere')],
+    ['folder', outside, outside],
+    ['agents', path.join(home, 'nowhere', 'agents'), path.join(home, 'nowhere', 'agents')],
+  ];
+  // relative links, links to files and links to themselves cannot be made everywhere on Windows
+  if (process.platform !== 'win32') {
+    links.push([path.join('sub', 'gone'), '../../missing', path.join(home, 'repo', 'missing')]);
+    links.push([path.join('sub', 'file'), '../../../outside/private.txt', path.join(outside, 'private.txt')]);
+    links.push(['loop', 'loop', path.join(real, 'loop')]);
+  }
+  for (const [name, leadsTo] of links) fs.symlinkSync(leadsTo, path.join(real, name), 'junction');
+  const entry = path.join(home, '.claude', 'skills', 'linked'); // as people keep skills in a repository
+  fs.symlinkSync(real, entry, 'junction');
+
+  for (let n = 0; n < 2; n++) assert.deepEqual(mirrorToCodex(path.join(entry, 'SKILL.md')), { ok: true, text: path.join(shared, 'linked') });
+  const plain = (place: string) => path.resolve(place.replace(/^\\\\\?\\/, '')).toLowerCase();
+  const base = (place: string) => plain(path.join(fs.realpathSync.native(home), path.relative(home, place)));
+  for (const [name, , goal] of links) {
+    const copy = path.join(shared, 'linked', name);
+    assert.ok(fs.lstatSync(copy).isSymbolicLink(), name);
+    assert.ok([plain(goal), base(goal)].includes(plain(fs.readlinkSync(copy))), `${name}: ${fs.readlinkSync(copy)}`);
+  }
+  assert.equal(read(shared, 'linked', 'SKILL.md'), fs.readFileSync(doc, 'utf8'));
+  assert.deepEqual(fs.readdirSync(outside), ['private.txt']);
+  assert.ok(!fs.existsSync(path.join(home, 'nowhere')), 'nothing is written through a link');
+});
+
 test('D10: a skill in a folder with any name is copied', (t) => {
   t.mock.method(fs, 'cpSync', () => assert.fail('ends the process on Windows for such names'));
   const elsewhere = path.join(home, '别处');
@@ -102,7 +137,6 @@ test('D10: a skill in a folder with any name is copied', (t) => {
     assert.ok(read(shared, name, 'SKILL.md').includes(name));
     assert.equal(read(shared, name, '脚本', 'deep', '运行.sh'), name);
     assert.equal(read(shared, name, 'link', '说明.txt'), 'linked');
-    assert.equal(fs.lstatSync(path.join(shared, name, 'link')).isSymbolicLink(), false, 'a copy of its own');
   }
   const inside = path.join(home, '.claude', 'skills', 'one', 'sub', '..', 'SKILL.md'); // never a name like ".."
   assert.equal(mirrorToCodex(inside).text, path.join(shared, 'one'));
