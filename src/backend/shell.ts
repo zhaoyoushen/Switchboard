@@ -68,18 +68,37 @@ export class Shell {
    * Say what became of the saved sessions and settings. The box belongs to no window: with a parent it would
    * be modal, and the sessions could not be used while it is open.
    */
-  tellStateTrouble({ file, why, keptAs, source, saving }: StateTrouble) {
+  tellStateTrouble({ file, why, keptAs, source, unread, recovered, saving }: StateTrouble) {
     const { say } = this.services;
-    const reason = { unreadable: 'state.whyUnreadable', missing: 'state.whyMissing', unusable: keptAs ? 'state.whyUnusable' : 'state.whyNotKept' } as const;
-    const from = source ? say('state.fromCopy', { source }) : say('state.fromNothing');
+    const sound = why === 'none';
+    const reason = {
+      unreadable: 'state.whyUnreadable',
+      missing: 'state.whyMissing',
+      unusable: keptAs || unread.length ? 'state.whyUnusable' : 'state.whyNotKept',
+      none: unread.length ? 'state.whyStillUnread' : 'state.whyRecovered',
+    } as const;
+    const from = sound ? '' : source ? say('state.fromCopy', { source }) : say(unread.length ? 'state.fromUnread' : 'state.fromNothing');
     const outcome = {
-      on: [say(source ? 'state.restored' : 'state.empty'), source ? say('state.effectRestored', { source }) : say('state.effectEmpty')],
+      on: source
+        ? [say('state.restored'), say('state.effectRestored', { source })]
+        : unread.length
+          ? [say('state.unread'), say('state.effectUnread')]
+          : recovered.length
+            ? [say('state.recovered'), '']
+            : [say('state.empty'), say('state.effectEmpty')],
       off: [say('state.unsaved'), `${say('state.effectUnsaved')}\n${from}`],
-      failing: [say('state.failing'), `${say('state.effectFailing')}\n${from}`],
+      failing: [say('state.failing'), `${say('state.effectFailing')}\n${from}`.trim()],
     };
     const [message, effect] = outcome[saving];
+    const back = recovered.filter((copy) => copy !== source);
     const place = keptAs ? say('state.keptAs', { path: keptAs }) : say(why === 'missing' ? 'state.gone' : 'state.untouched', { path: file });
-    const detail = [say(reason[why]), effect, place];
+    const detail = [
+      say(reason[why]),
+      effect,
+      back.length ? say('state.copyBack', { paths: back.join('\n') }) : '',
+      unread.length ? say('state.copyUnread', { paths: unread.join('\n') }) : '',
+      sound ? '' : place,
+    ].filter(Boolean);
     dialog
       .showMessageBox({ type: 'warning', title: APP_NAME, message, detail: detail.join('\n\n'), buttons: [say('state.ok')], signal: this.notices.signal })
       .catch((err) => console.error('[window] could not show a notice', err));

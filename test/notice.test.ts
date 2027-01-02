@@ -17,13 +17,22 @@ const { Shell }: typeof ShellModule = require('../src/backend/shell');
 const file = '/data/switchboard.json';
 const keptAs = `${file}.unreadable-17`;
 const source = `${file}.bak`;
+const waiting = `${file}.bak-waiting-18`;
+const restored = `${file}.bak-restored-18`;
+const none = { unread: [], recovered: [] };
 const cases: [what: string, trouble: StateTrouble, zh: RegExp[], en: RegExp[]][] = [
-  ['restored', { file, why: 'unusable', keptAs, source, saving: 'on' }, [/较早的备份恢复/, /无法识别/, /已经缺失/, /另存为/], [/restored from an earlier copy/, /could not be understood/, /are missing/, /was kept as/]],
-  ['no copy', { file, why: 'unusable', keptAs, source: null, saving: 'on' }, [/无法载入/, /没有可用的备份.*空的/, /另存为/], [/could not be loaded/, /no earlier copy.*empty/, /was kept as/]],
-  ['unreadable', { file, why: 'unreadable', keptAs: null, source, saving: 'off' }, [/不会保存/, /打不开/, /都会丢失/, /仍在原处，没有改动/], [/will not be saved/, /could not be opened/, /will be gone/, /has not been changed/]],
-  ['not kept, no copy', { file, why: 'unusable', keptAs: null, source: null, saving: 'off' }, [/不会保存/, /没能另存/, /一开始是空的/, /仍在原处/], [/will not be saved/, /could not be copied/, /starts out empty/, /still in its place/]],
-  ['cannot be written', { file, why: 'unusable', keptAs, source, saving: 'failing' }, [/暂时无法保存/, /写入磁盘失败/, /再次尝试/, /另存为/], [/cannot be saved right now/, /writing to the disk failed/, /try again/, /was kept as/]],
-  ['gone', { file, why: 'missing', keptAs: null, source, saving: 'on' }, [/较早的备份恢复/, /不见了/, /已经缺失/, /已不在原来的位置/], [/restored from an earlier copy/, /is gone/, /are missing/, /no longer in its place/]],
+  ['restored', { file, why: 'unusable', keptAs, source, saving: 'on', ...none }, [/较早的备份恢复/, /无法识别/, /已经缺失/, /另存为/], [/restored from an earlier copy/, /could not be understood/, /are missing/, /was kept as/]],
+  ['no copy', { file, why: 'unusable', keptAs, source: null, saving: 'on', ...none }, [/无法载入/, /没有可用的备份.*空的/, /另存为/], [/could not be loaded/, /no earlier copy.*empty/, /was kept as/]],
+  ['unreadable', { file, why: 'unreadable', keptAs: null, source, saving: 'off', ...none }, [/不会保存/, /打不开/, /都会丢失/, /仍在原处，没有改动/], [/will not be saved/, /could not be opened/, /will be gone/, /has not been changed/]],
+  ['not kept, no copy', { file, why: 'unusable', keptAs: null, source: null, saving: 'off', ...none }, [/不会保存/, /没能另存/, /一开始是空的/, /仍在原处/], [/will not be saved/, /could not be copied/, /starts out empty/, /still in its place/]],
+  ['cannot be written', { file, why: 'unusable', keptAs, source, saving: 'failing', ...none }, [/暂时无法保存/, /写入磁盘失败/, /再次尝试/, /另存为/], [/cannot be saved right now/, /writing to the disk failed/, /try again/, /was kept as/]],
+  ['gone', { file, why: 'missing', keptAs: null, source, saving: 'on', ...none }, [/较早的备份恢复/, /不见了/, /已经缺失/, /已不在原来的位置/], [/restored from an earlier copy/, /is gone/, /are missing/, /no longer in its place/]],
+  ['copy unread, renamed', { file, why: 'unusable', keptAs, source: null, saving: 'on', unread: [waiting], recovered: [] }, [/备份无法读取/, /无法识别/, /暂时不在列表中/, /照常保存/, /内容没有改动/, /你可以做什么/, /另存为/], [/could not be read/, /could not be understood/, /missing from the list for now/, /saved as usual/, /has not been changed/, /What you can do/, /was kept as/]],
+  ['gone, copy unread, renamed', { file, why: 'missing', keptAs: null, source: null, saving: 'on', unread: [waiting], recovered: [] }, [/备份无法读取/, /不见了/, /你可以做什么/, /已不在原来的位置/], [/could not be read/, /is gone/, /What you can do/, /no longer in its place/]],
+  ['copy unread, in its place', { file, why: 'unusable', keptAs: null, source: null, saving: 'off', unread: [source], recovered: [] }, [/不会保存/, /无法识别/, /都会丢失/, /备份也无法读取.*空的/, /你可以做什么/, /仍在原处/], [/will not be saved/, /could not be understood/, /will be gone/, /could not be read either.*empty/, /What you can do/, /still in its place/]],
+  ['neither can be read', { file, why: 'unreadable', keptAs: null, source: null, saving: 'off', unread: [source], recovered: [] }, [/不会保存/, /打不开/, /备份也无法读取/, /你可以做什么/], [/will not be saved/, /could not be opened/, /could not be read either/, /What you can do/]],
+  ['copy still unread', { file, why: 'none', keptAs: null, source: null, saving: 'on', unread: [waiting], recovered: [] }, [/备份无法读取/, /仍然无法读取/, /照常保存/, /你可以做什么/], [/could not be read/, /still cannot be read/, /saved as usual/, /What you can do/]],
+  ['copy read again', { file, why: 'none', keptAs: null, source: null, saving: 'on', unread: [], recovered: [restored] }, [/已找回/, /现在可以读取了/, /已加回列表/, /新建的会话也都还在/], [/are back/, /can be read again/, /added back to the list/, /still there/]],
 ];
 
 for (const [what, trouble, zh, en] of cases) {
@@ -36,8 +45,10 @@ for (const [what, trouble, zh, en] of cases) {
       for (const part of expected) assert.match(text, part);
       const lines = text.split('\n');
       if (trouble.saving === 'failing') assert.doesNotMatch(message, /恢复|restored/);
-      assert.ok(lines.includes(trouble.keptAs ?? trouble.file)); // the whole path, on a line of its own
-      assert.equal(lines.includes(source), trouble.source !== null);
+      // whole paths, each on a line of its own
+      assert.equal(lines.includes(trouble.keptAs ?? trouble.file), trouble.why !== 'none');
+      for (const copy of [...trouble.unread, ...trouble.recovered]) assert.ok(lines.includes(copy));
+      assert.equal(lines.includes(source), trouble.source !== null || trouble.unread.includes(source));
       assert.doesNotMatch(text, /[{}…]|如果有|if there/);
       shell.dispose();
       assert.equal(signal.aborted, true);
