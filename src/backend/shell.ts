@@ -120,15 +120,17 @@ export class Shell {
     };
     const [message, effect] = outcome[saving];
     const back = recovered.filter((copy) => copy !== source);
+    // until their sessions are saved, these copies may be the only place that has them
+    const copyBack = { on: 'state.copyBack', off: 'state.copyBackUnsaved', failing: 'state.copyBackFailing' } as const;
+    const kept = inPlace(unusable) ? 'state.unusableHeld' : saving === 'on' ? 'state.unusableOnce' : 'state.unusableKept';
     const place = keptAs ? say('state.keptAs', { path: keptAs }) : say(why === 'missing' ? 'state.gone' : 'state.untouched', { path: file });
     const detail = [
       say(reason[why]),
       effect,
-      back.length ? say('state.copyBack', { paths: back.join('\n') }) : '',
+      back.length ? say(copyBack[saving], { paths: back.join('\n') }) : '',
       unread.length ? say('state.copyUnread', { paths: unread.join('\n') }) : '',
       unusable.length ? say('state.copyUnusable', { paths: unusable.join('\n') }) : '',
-      unusable.length && why !== 'unreadable' && inPlace(unusable) ? say('state.unusableHeld') : '',
-      unusable.length && saving === 'on' ? say('state.unusableOnce') : '', // else that it was told cannot be saved
+      unusable.length && why !== 'unreadable' ? say(kept) : '',
       why === 'none' ? '' : place,
     ].filter(Boolean);
     return { message, detail: detail.join('\n\n') };

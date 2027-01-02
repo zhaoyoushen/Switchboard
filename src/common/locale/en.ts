@@ -187,11 +187,16 @@ export const en: Wording = {
     copyUnusable:
       'The copy that could not be understood is here, and has not been changed. It may be damaged, or written by a newer version of Switchboard:\n{paths}\nWhat you can do: if you have used a newer version, install it and quit Switchboard, move switchboard.json somewhere else, then rename this copy to switchboard.json.',
     unusableOnce: 'This copy is kept, and you will not be told again, so please note where it is.',
+    unusableKept: 'This copy is kept, so please note where it is. It may be renamed later, but stays in the same folder.',
     unusableHeld: 'This copy could not be renamed to keep it safe. Another program may be using it. Close that program and restart Switchboard to save again.',
     copyUnread:
       'The copy that could not be read is here, and has not been changed:\n{paths}\nWhat you can do: close any program that may be using it, or give yourself permission to read it, then restart Switchboard. Its sessions are then added back to the list. Do not delete it unless you are sure you no longer need them; once it is moved away or deleted, this message stops.',
     copyBack:
       'Its sessions were added back to the list, and the sessions you added since are still there. Where a setting was changed in both, the later change was kept, except for the language. The copy is still here; you can delete it once you have checked your sessions:\n{paths}',
+    copyBackFailing:
+      'Its sessions were added back to the list, and the sessions you added since are still there. Where a setting was changed in both, the later change was kept, except for the language. Do not delete this copy yet. Free up disk space first, and delete it only after saving has worked:\n{paths}',
+    copyBackUnsaved:
+      'Its sessions were added back to the list, and the sessions you added since are still there. Where a setting was changed in both, the later change was kept, except for the language. Do not delete this copy yet. Fix the problem and restart Switchboard first, and delete it only after saving has worked:\n{paths}',
     keptAs: 'The original file was kept as:\n{path}',
     untouched: 'The original file is still in its place and has not been changed:\n{path}',
     noFolder: 'Switchboard cannot start: nothing can be written to its data folder',
