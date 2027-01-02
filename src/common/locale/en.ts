@@ -193,10 +193,10 @@ export const en: Wording = {
       'The copy that could not be read is here, and has not been changed:\n{paths}\nWhat you can do: close any program that may be using it, or give yourself permission to read it, then restart Switchboard. Its sessions are then added back to the list. Do not delete it unless you are sure you no longer need them; once it is moved away or deleted, this message stops.',
     copyBack:
       'Its sessions were added back to the list, and the sessions you added since are still there. Where a setting was changed in both, the later change was kept, except for the language. The copy is still here; you can delete it once you have checked your sessions:\n{paths}',
-    copyBackFailing:
-      'Its sessions were added back to the list, and the sessions you added since are still there. Where a setting was changed in both, the later change was kept, except for the language. Do not delete this copy yet. Free up disk space first, and delete it only after saving has worked:\n{paths}',
     copyBackUnsaved:
-      'Its sessions were added back to the list, and the sessions you added since are still there. Where a setting was changed in both, the later change was kept, except for the language. Do not delete this copy yet. Fix the problem and restart Switchboard first, and delete it only after saving has worked:\n{paths}',
+      'Its sessions were added back to the list, and the sessions you added since are still there. Where a setting was changed in both, the later change was kept, except for the language. The copy is still here. It may be renamed later, but stays in the same folder:\n{paths}',
+    keepCopies:
+      'Do not delete the copies above yet: their sessions may not be stored anywhere else. Fix the problem first (free up disk space, for example), then quit Switchboard normally and start it again. Saving has worked only when it starts without saying that something cannot or will not be saved. Delete them only then.',
     keptAs: 'The original file was kept as:\n{path}',
     untouched: 'The original file is still in its place and has not been changed:\n{path}',
     noFolder: 'Switchboard cannot start: nothing can be written to its data folder',

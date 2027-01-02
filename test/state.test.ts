@@ -746,3 +746,23 @@ test('D27: changes to a stock agent and to the grid, before and after an unreada
   assert.equal(agentSpec(prefs, 'codex')!.exe, '/opt/codex');
   assert.deepEqual(prefs.matrix, { cols: 3, rows: 5 });
 });
+
+test('a start tells that it cannot save for as long as sessions of a copy are not saved', (t) => {
+  const { dir, file } = folder(t);
+  fs.writeFileSync(file, withSessions('new'));
+  fs.writeFileSync(`${file}.bak-waiting-1`, withSessions('s1'));
+  const full = failing(t, 'writeFileSync', 'ENOSPC', () => true);
+  for (let n = 0; n < 2; n++) {
+    const vault = new Vault(dir);
+    assert.deepEqual([vault.trouble?.saving, ids(vault)], ['failing', ['s1', 'new']]);
+    vault.close();
+    assert.ok(fs.existsSync(`${file}.bak-waiting-1`));
+  }
+  const last = new Vault(dir);
+  full.mock.restore();
+  last.close(); // saved while quitting
+  for (const copy of fs.readdirSync(dir).filter((name) => name.includes('-waiting-'))) fs.rmSync(path.join(dir, copy)); // or it has another name by now
+  const after = new Vault(dir);
+  assert.deepEqual([after.trouble, ids(after)], [null, ['s1', 'new']]);
+  after.close();
+});

@@ -105,17 +105,17 @@ for (const why of ['none', 'missing', 'unusable', 'unreadable'] as const)
 const wording = {
   zh: {
     mayDelete: '确认会话都在之后可以删除：',
-    notYet: { failing: '先不要删除这份备份，腾出空间并保存成功后再删：', off: '先不要删除这份备份，排除问题、重新启动并保存成功后再删：' },
-    permission: /可以(放心)?删/,
+    notYet: /先不要删除上面的备份：.*重新启动 Switchboard。启动后不再提示“无法保存”或“不会保存”，才说明已经保存成功，那时再删。/,
+    // about copies whose sessions are not in the list
+    unread: /请不要删除它，除非确定不再需要里面的会话；移走或删除后，就不会再有这条提示。/,
+    deleting: /删|清理|移除/,
     once: /不会再次提示/,
   },
   en: {
     mayDelete: 'The copy is still here; you can delete it once you have checked your sessions:',
-    notYet: {
-      failing: 'Do not delete this copy yet. Free up disk space first, and delete it only after saving has worked:',
-      off: 'Do not delete this copy yet. Fix the problem and restart Switchboard first, and delete it only after saving has worked:',
-    },
-    permission: /(can|may) (now |safely )?delete/i,
+    notYet: /Do not delete the copies above yet: .*start it again\. Saving has worked only when it starts without saying that something cannot or will not be saved\. Delete them only then\./,
+    unread: /Do not delete it unless you are sure you no longer need them; once it is moved away or deleted, this message stops\./,
+    deleting: /delet|remov|discard/i,
     once: /not be told again/,
   },
 };
@@ -123,7 +123,7 @@ const wording = {
 for (const locale of ['zh', 'en'] as const) {
   for (const saving of ['on', 'failing', 'off'] as const) {
     test(`a copy may be deleted only once its sessions are saved: ${saving}, ${locale}`, () => {
-      const { mayDelete, notYet, permission, once } = wording[locale];
+      const { mayDelete, notYet, unread, deleting, once } = wording[locale];
       for (const mix of mixes) {
         const shell = new Shell({ locale: () => locale, say: (key, vars) => translate(locale, key, vars), alertsOn: () => false, sessions: () => [] });
         shell.tellStateTrouble({ ...mix, saving });
@@ -132,10 +132,9 @@ for (const locale of ['zh', 'en'] as const) {
         const back = mix.recovered.some((copy) => copy !== mix.source);
         const what = JSON.stringify({ ...mix, saving });
         assert.equal(text.includes(mayDelete), back && saving === 'on', what);
-        if (saving !== 'on') {
-          assert.doesNotMatch(text, permission, what);
-          assert.equal(text.includes(notYet[saving]), back, what);
-        }
+        // also when the whole list comes from a copy
+        assert.equal(notYet.test(text), (back || !!mix.source) && saving !== 'on', what);
+        if (saving !== 'on') assert.doesNotMatch(text.replace(notYet, '').replace(unread, ''), deleting, what);
         // otherwise it may be told of again at the next start
         assert.equal(once.test(text), saving === 'on' && mix.why !== 'unreadable' && mix.unusable.length > 0 && !mix.unusable.includes(source), what);
         assert.doesNotMatch(text, /[{}]/, what);
@@ -143,3 +142,10 @@ for (const locale of ['zh', 'en'] as const) {
     });
   }
 }
+
+test('what the user is told to look for, before deleting a copy, is what a start that cannot save says', () => {
+  for (const [locale, failing, off] of [['zh', '无法保存', '不会保存'], ['en', 'cannot be saved', 'will not be saved']] as const) {
+    assert.ok(translate(locale, 'state.failing').includes(failing));
+    assert.ok(translate(locale, 'state.unsaved').includes(off));
+  }
+});
