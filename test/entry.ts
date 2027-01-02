@@ -59,6 +59,7 @@ export async function boot(t: TestContext, platform: NodeJS.Platform, env: Recor
   const listen = (name: string, handler: (...args: unknown[]) => unknown) => void handlers.set(name, handler);
   /** What the page does to call the app. */
   const call = async (name: string, ...args: unknown[]): Promise<any> => handlers.get(name)!({}, ...args);
+  const tell = (name: string, ...args: unknown[]) => void handlers.get(name)!({}, ...args);
   let windows = 0;
   const BrowserWindow = function () {
     windows++;
@@ -106,7 +107,7 @@ export async function boot(t: TestContext, platform: NodeJS.Platform, env: Recor
     agents.clear();
     quit();
   });
-  return { calls, agents, boxes, call, file, windows: () => windows, quit, held: () => held, savedLocale: () => JSON.parse(fs.readFileSync(file, 'utf8')).prefs.locale };
+  return { calls, agents, boxes, call, tell, file, windows: () => windows, quit, held: () => held, savedLocale: () => JSON.parse(fs.readFileSync(file, 'utf8')).prefs.locale };
 }
 
 export const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));

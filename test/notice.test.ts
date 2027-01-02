@@ -2,15 +2,16 @@ import assert from 'node:assert/strict';
 import Module from 'node:module';
 import { test } from 'node:test';
 import type * as ShellModule from '../src/backend/shell';
+import type { Notice } from '../src/common/ipc';
 import type { StateTrouble } from '../src/backend/state';
 import { translate } from '../src/common/locale';
+import { inert } from './entry';
 
-const boxes: any[] = [];
 const loader = Module as unknown as { _load(request: string, ...rest: unknown[]): unknown };
 const load = loader._load;
 loader._load = function (this: unknown, request: string, ...rest: unknown[]) {
   if (request !== 'electron') return load.call(this, request, ...rest);
-  return { dialog: { showMessageBox: (...args: unknown[]) => (boxes.push(args), new Promise(() => {})) } };
+  return new Proxy({}, { get: () => inert });
 };
 const { Shell }: typeof ShellModule = require('../src/backend/shell');
 
@@ -33,7 +34,7 @@ for (const [what, trouble, zh, en] of cases) {
     test(`the message says what happened, what it means and where the file is: ${what}, ${locale}`, () => {
       const shell = new Shell({ locale: () => locale, say: (key, vars) => translate(locale, key, vars), alertsOn: () => false, sessions: () => [] });
       shell.tellStateTrouble(trouble);
-      const [{ message, detail, signal }] = boxes.at(-1);
+      const [{ message, detail }] = shell.notices();
       const text = `${message}\n${detail}`;
       for (const part of expected) assert.match(text, part);
       const lines = text.split('\n');
@@ -42,8 +43,32 @@ for (const [what, trouble, zh, en] of cases) {
       assert.equal(lines.includes(source), (trouble.source ?? trouble.unreadCopy) !== undefined && (trouble.source ?? trouble.unreadCopy) !== null);
       if (trouble.why === 'unwritable') assert.doesNotMatch(text, /备份|earlier copy/);
       assert.doesNotMatch(text, /[{}…]|如果有|if there/);
-      shell.dispose();
-      assert.equal(signal.aborted, true);
     });
   }
 }
+
+test('D24: notices wait for the user, follow the language, and are not repeated once confirmed', () => {
+  let locale: 'zh' | 'en' = 'en';
+  const shell = new Shell({ locale: () => locale, say: (key, vars) => translate(locale, key, vars), alertsOn: () => false, sessions: () => [] });
+  const pushed: Notice[][] = [];
+  shell.push = (...[name, notices]: any[]) => void (name === 'notice.changed' && pushed.push(notices));
+  const restored: StateTrouble = { file, why: 'unusable', keptAs, source, saving: 'on' };
+  const failing: StateTrouble = { file, why: 'unwritable', keptAs: null, source: null, saving: 'failing' };
+  shell.tellStateTrouble(restored);
+  shell.tellStateTrouble(failing);
+  shell.tellStateTrouble({ ...failing }); // still not saved
+  const [first, second] = shell.notices();
+  assert.equal(shell.notices().length, 2);
+  assert.match(first.message, /restored/);
+  assert.match(second.message, /cannot be saved/);
+  locale = 'zh';
+  assert.match(shell.notices()[0].message, /备份恢复/);
+
+  shell.dismissNotice(first.id);
+  assert.deepEqual(shell.notices().map(({ id }) => id), [second.id]);
+  shell.dismissNotice(second.id);
+  shell.dismissNotice(99);
+  shell.tellStateTrouble({ ...failing });
+  assert.deepEqual(shell.notices(), []);
+  assert.deepEqual(pushed.map((notices) => notices.length), [1, 2, 1, 0, 0]);
+});

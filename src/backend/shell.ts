@@ -1,6 +1,7 @@
 import { BrowserWindow, dialog, Menu, Notification, shell as osShell, Tray } from 'electron';
 import path from 'node:path';
-import type { Feeds } from '../common/ipc';
+import { isDeepStrictEqual } from 'node:util';
+import type { Feeds, Notice } from '../common/ipc';
 import { renderNote, type Locale, type TextKey, type Vars } from '../common/locale';
 import { isBusy, isCalm, type Phase, type SessionView } from '../common/model';
 import type { StateTrouble } from './state';
@@ -37,8 +38,8 @@ export class Shell {
   private tray: Tray | null = null;
   private leaving = false;
   private asking = false;
-  /** Takes down what is still on the screen when the app quits. */
-  private readonly notices = new AbortController();
+  /** All that was told about the state file in this run, and whether the user has confirmed it. */
+  private readonly told: { trouble: StateTrouble; seen: boolean }[] = [];
 
   constructor(private readonly services: ShellServices) {}
 
@@ -60,7 +61,6 @@ export class Shell {
   }
 
   dispose() {
-    this.notices.abort();
     this.tray?.destroy();
     this.tray = null;
   }
@@ -71,10 +71,27 @@ export class Shell {
   }
 
   /**
-   * Say what became of the saved sessions and settings. The box belongs to no window: with a parent it would
-   * be modal, and the sessions could not be used while it is open.
+   * Say what became of the saved sessions and settings. The page shows it: a message box would either be modal, and
+   * keep the user from the sessions, or could end up behind the window. The same is said once in a run.
    */
-  tellStateTrouble({ file, why, keptAs, source, unreadCopy, saving }: StateTrouble) {
+  tellStateTrouble(trouble: StateTrouble) {
+    if (this.told.some((earlier) => isDeepStrictEqual(earlier.trouble, trouble))) return;
+    this.told.push({ trouble, seen: false });
+    this.push('notice.changed', this.notices());
+  }
+
+  /** What the user has not confirmed yet, in the current language. */
+  notices(): Notice[] {
+    return this.told.flatMap(({ trouble, seen }, id) => (seen ? [] : [{ id, ...this.wordingOf(trouble) }]));
+  }
+
+  dismissNotice(id: number) {
+    const told = this.told[id];
+    if (told) told.seen = true;
+    this.push('notice.changed', this.notices());
+  }
+
+  private wordingOf({ file, why, keptAs, source, unreadCopy, saving }: StateTrouble): Omit<Notice, 'id'> {
     const { say } = this.services;
     const reason = {
       unreadable: 'state.whyUnreadable',
@@ -96,10 +113,7 @@ export class Shell {
     };
     const [message, effect] = outcome[saving];
     const place = keptAs ? say('state.keptAs', { path: keptAs }) : say(why === 'missing' ? 'state.gone' : 'state.untouched', { path: file });
-    const detail = [say(reason[why]), effect, place];
-    dialog
-      .showMessageBox({ type: 'warning', title: APP_NAME, message, detail: detail.join('\n\n'), buttons: [button(say('state.ok'))], signal: this.notices.signal })
-      .catch((err) => console.error('[window] could not show a notice', err));
+    return { message, detail: [say(reason[why]), effect, place].join('\n\n') };
   }
 
   /** What confirm() does in a page, with buttons in the language of the app. One question at a time. */

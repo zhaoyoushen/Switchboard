@@ -40,7 +40,7 @@ export class Board implements TileOwner {
       },
       { capture: true, passive: false },
     );
-    window.addEventListener('resize', () => this.measure());
+    new ResizeObserver(() => this.measure()).observe(this.root); // the window, or the notices below
     byId('unzoom').addEventListener('click', () => this.zoomFocusedOrCurrent());
     this.watchScreenScale();
     setInterval(() => this.tiles.forEach((tile) => tile.tick()), 1000);
