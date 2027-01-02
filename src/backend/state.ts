@@ -78,7 +78,8 @@ const READ_PAUSE_MS = 100;
 
 /**
  * The state in `file`. Without one, `why` tells a file that is not there from one whose content is of no use
- * and from one that cannot be read, which says nothing about its content. A virus scanner or a sync
+ * and from one that cannot be read, which says nothing about its content. Without a list of sessions, be it an empty
+ * one, the content is damaged: we always write one. A virus scanner or a sync
  * program may hold a file for a moment, so reading is tried a few times.
  */
 function readDisk(file: string): { disk: Partial<Disk> } | { disk?: undefined; why: 'missing' | 'unusable' | 'unreadable' } {
@@ -98,7 +99,7 @@ function readDisk(file: string): { disk: Partial<Disk> } | { disk?: undefined; w
   }
   try {
     const disk = JSON.parse(content);
-    if (disk?.schema === SCHEMA) return { disk };
+    if (disk?.schema === SCHEMA && Array.isArray(disk.sessions)) return { disk };
   } catch {
     // damaged
   }

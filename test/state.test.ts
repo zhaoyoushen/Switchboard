@@ -644,3 +644,39 @@ test('D4: a failure that was told at the start is not told again; one before any
   other.close();
   still.mock.restore();
 });
+
+for (const content of ['{"schema":2}', '{"schema":2,"sessions":{"s1":{}}}', '{"schema":2,"prefs":{"locale":"zh"},"sessions":null}']) {
+  test(`D29: a file without a list of sessions is damaged: ${content}`, (t) => {
+    const { dir, file, asideFiles } = folder(t);
+    stored(dir);
+    new Vault(dir).close();
+    const good = fs.readFileSync(`${file}.bak`, 'utf8');
+    fs.writeFileSync(file, content);
+    const vault = new Vault(dir);
+    assert.deepEqual([vault.trouble?.why, vault.trouble?.source, ids(vault)], ['unusable', `${file}.bak`, ['s1']]);
+    vault.close();
+    assert.equal(fs.readFileSync(`${file}.bak`, 'utf8'), good);
+    assert.equal(fs.readFileSync(path.join(dir, asideFiles()[0]), 'utf8'), content);
+    for (let n = 0; n < 2; n++) {
+      const later = new Vault(dir);
+      assert.deepEqual([later.trouble, ids(later)], [null, ['s1']]);
+      later.close();
+    }
+
+    fs.writeFileSync(file, '{bad'); // and now the copy is the one that is like that
+    fs.writeFileSync(`${file}.bak`, content);
+    const other = new Vault(dir);
+    assert.deepEqual([other.trouble?.source, other.trouble?.unusable.length, ids(other)], [null, 1, []]);
+    assert.equal(fs.readFileSync(other.trouble!.unusable[0], 'utf8'), content);
+    other.close();
+  });
+}
+
+test('D29: an empty list of sessions is a sound one', (t) => {
+  const { dir, file } = folder(t);
+  fs.writeFileSync(file, '{"schema":2,"sessions":[]}');
+  fs.writeFileSync(`${file}.bak`, withSessions('s1'));
+  const vault = new Vault(dir);
+  assert.deepEqual([vault.trouble, ids(vault)], [null, []]);
+  vault.close();
+});
