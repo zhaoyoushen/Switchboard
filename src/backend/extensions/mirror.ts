@@ -34,11 +34,12 @@ export function mirrorToCodex(doc: string): OpOutcome {
     if (fs.existsSync(to) && isWithin(from, to)) return { ok: false, text: 'already in ~/.agents/skills' };
 
     fs.mkdirSync(SHARED_SKILLS, { recursive: true });
+    if (isWithin(SHARED_SKILLS, from)) return { ok: false, text: `${SHARED_SKILLS} is inside ${from}` }; // it would be copied into itself
     const fresh = path.join(SHARED_SKILLS, `.${name}.new`);
     const previous = path.join(SHARED_SKILLS, `.${name}.old`);
     try {
       for (const leftover of [fresh, previous]) fs.rmSync(leftover, { recursive: true, force: true });
-      fs.cpSync(from, fresh, { recursive: true, dereference: true });
+      copyFolder(from, fresh);
       addPolicy(doc, fresh);
       swap(fresh, to, previous);
     } finally {
@@ -47,6 +48,20 @@ export function mirrorToCodex(doc: string): OpOutcome {
     return { ok: true, text: to };
   } catch (err: any) {
     return { ok: false, text: err?.message ?? String(err) };
+  }
+}
+
+/**
+ * Copy a folder, with what its links lead to. Not fs.cpSync: on Windows that ends the whole process, with nothing to
+ * catch, when the path of the source is not plain ASCII (nodejs/node#61878).
+ */
+function copyFolder(from: string, to: string) {
+  fs.mkdirSync(to);
+  for (const name of fs.readdirSync(from)) {
+    const [source, target] = [path.join(from, name), path.join(to, name)];
+    const kind = fs.statSync(source);
+    if (kind.isDirectory()) copyFolder(source, target);
+    else if (kind.isFile()) fs.copyFileSync(source, target);
   }
 }
 

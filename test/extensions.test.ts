@@ -38,8 +38,7 @@ test('a skill is copied to Codex, and copied again over the old copy', () => {
 test('a copy that fails half way leaves the earlier one as it was', (t) => {
   const doc = skill(path.join(home, '.claude', 'skills', 'two'), 'new');
   skill(path.join(shared, 'two'), 'earlier');
-  t.mock.method(fs, 'cpSync', (_from: string, to: string) => {
-    fs.mkdirSync(to);
+  t.mock.method(fs, 'copyFileSync', () => {
     throw new Error('disk full');
   });
   assert.deepEqual(mirrorToCodex(doc), { ok: false, text: 'disk full' });
@@ -88,11 +87,25 @@ test('a CLI that hangs is ended, with what it started, and answered for', async 
   assert.equal(alive(), false);
 });
 
-test('D10: a skill in a folder with any name is copied', () => {
+test('D10: a skill in a folder with any name is copied', (t) => {
+  t.mock.method(fs, 'cpSync', () => assert.fail('ends the process on Windows for such names'));
+  const elsewhere = path.join(home, '别处');
+  fs.mkdirSync(elsewhere);
+  fs.writeFileSync(path.join(elsewhere, '说明.txt'), 'linked');
   for (const name of ['中文 技能', 'with space', "it's (new) & 100%"]) {
-    assert.deepEqual(mirrorToCodex(skill(path.join(home, '.claude', 'skills', name), name)), { ok: true, text: path.join(shared, name) });
+    const folder = path.join(home, '.claude', 'skills', name);
+    const doc = skill(folder, name);
+    fs.mkdirSync(path.join(folder, '脚本', 'deep'), { recursive: true });
+    fs.writeFileSync(path.join(folder, '脚本', 'deep', '运行.sh'), name);
+    fs.symlinkSync(elsewhere, path.join(folder, 'link'), 'junction');
+    for (let n = 0; n < 2; n++) assert.deepEqual(mirrorToCodex(doc), { ok: true, text: path.join(shared, name) });
     assert.ok(read(shared, name, 'SKILL.md').includes(name));
+    assert.equal(read(shared, name, '脚本', 'deep', '运行.sh'), name);
+    assert.equal(read(shared, name, 'link', '说明.txt'), 'linked');
+    assert.equal(fs.lstatSync(path.join(shared, name, 'link')).isSymbolicLink(), false, 'a copy of its own');
   }
   const inside = path.join(home, '.claude', 'skills', 'one', 'sub', '..', 'SKILL.md'); // never a name like ".."
   assert.equal(mirrorToCodex(inside).text, path.join(shared, 'one'));
+  assert.deepEqual(mirrorToCodex(skill(path.join(home, '.agents'))), { ok: false, text: `${shared} is inside ${path.join(home, '.agents')}` }); // not into itself
+  assert.ok(!fs.readdirSync(shared).some((name) => name.startsWith('.')));
 });
