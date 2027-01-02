@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { en } from '../src/common/locale/en';
 import { zh } from '../src/common/locale/zh';
+import { showTop } from '../src/ui/dom';
 
 /**
  * What the style sheet and the page say about small windows. This is no browser: it reads the rules that
@@ -120,4 +121,50 @@ test('D16: the button for the shortcuts has a short name', () => {
   assert.equal(zh.toolbar.help, '快捷键');
   assert.equal(en.toolbar.help, 'Shortcuts');
   assert.match(PAGE, /id="open-help"[^>]*>[^<]*<span data-t="toolbar.help">/);
+});
+
+for (const id of ['settings-dlg', 'launch-dlg', 'agents-dlg', 'help-dlg']) {
+  test(`D17, D21: in a low window only the middle of ${id} scrolls; messages and buttons stay in view`, () => {
+    const markup = dialog(id);
+    assert.match(markup, /^<dialog id="[^"]+" class="framed">/);
+    const from = markup.indexOf('<div class="scroll"');
+    assert.ok(from > 0);
+    // Where that part ends: count the divs.
+    let end = from;
+    for (let depth = 0; ; ) {
+      const tag = /<(\/?)div\b/g;
+      tag.lastIndex = end;
+      const found = tag.exec(markup)!;
+      depth += found[1] ? -1 : 1;
+      end = tag.lastIndex;
+      if (!depth) break;
+    }
+    const inside = markup.slice(from, end);
+    const after = markup.slice(end);
+    assert.doesNotMatch(inside, /class="(problem|buttons|accent)"/);
+    assert.match(after, /class="accent"/);
+    if (id === 'launch-dlg' || id === 'agents-dlg') assert.match(after, /class="problem"[\s\S]*class="buttons"/);
+  });
+}
+
+test('D17, D21: such a dialog is never higher than the window', () => {
+  const frame = style('dialog.framed[open]');
+  assert.equal(frame['max-height'], 'calc(100vh - 32px)');
+  assert.equal(frame['flex-direction'], 'column');
+  assert.equal(style('.framed form > *').flex, 'none');
+  for (const middle of ['dialog.framed > :is(.scroll, .split, #launch-form)', '.framed form > .scroll']) {
+    assert.match(style(middle).flex, /^0 1 /);
+    assert.equal(style(middle)['min-height'], '0');
+  }
+  assert.equal(style('.scroll')['overflow-y'], 'auto');
+  assert.equal(style('dialog .problem')['overflow-wrap'], 'anywhere');
+});
+
+test('D17: a dialog opens at its top, wherever the focus goes', () => {
+  const part = { scrollTop: 0 };
+  const box = { open: false, showModal: () => ((box.open = true), (part.scrollTop = 40)), querySelectorAll: () => [part] };
+  const field = { focus: () => (part.scrollTop = 90) };
+  showTop(box as unknown as HTMLDialogElement, field as unknown as HTMLElement);
+  assert.ok(box.open);
+  assert.equal(part.scrollTop, 0);
 });

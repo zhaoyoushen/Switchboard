@@ -1,6 +1,6 @@
 import type { AgentView, SessionView } from '../common/model';
 import { agentOf, backend, noteText, refreshAgents, state, t } from './app';
-import { byId, fillSelect, option } from './dom';
+import { byId, fillSelect, option, showTop } from './dom';
 import { onWindows } from './platform';
 
 interface Wiring {
@@ -48,8 +48,7 @@ export class LaunchDialog {
     this.worktree.checked = false;
     this.extra.value = '';
     this.problem.textContent = '';
-    this.dialog.showModal();
-    this.title.focus();
+    showTop(this.dialog, this.title);
   }
 
   /** The agent list or the language changed while the dialog is showing. */

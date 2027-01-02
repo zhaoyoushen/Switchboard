@@ -1,7 +1,7 @@
 import { AgentsDialog } from './agentsDialog';
 import { backend, loadState, localize } from './app';
 import { Board } from './board';
-import { byId } from './dom';
+import { byId, showTop } from './dom';
 import { ExtPanel } from './ext/panel';
 import { LaunchDialog } from './launchDialog';
 import { Rail } from './rail';
@@ -49,7 +49,7 @@ async function start() {
   byId('new-session').addEventListener('click', () => void launchDialog.open());
   byId('open-agents').addEventListener('click', () => void agentsDialog.open());
   byId('open-ext').addEventListener('click', () => void extPanel.open());
-  byId('open-help').addEventListener('click', () => byId<HTMLDialogElement>('help-dlg').showModal());
+  byId('open-help').addEventListener('click', () => showTop(byId('help-dlg')));
 
   // Alt+key shortcuts. Caught before the focused terminal sees them; AltGr (Ctrl+Alt) is left alone.
   const shortcuts: Record<string, () => void> = {

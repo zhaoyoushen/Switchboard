@@ -863,6 +863,37 @@ dialog h3 {
   margin: 0 0 14px;
 }
 
+/* In a low window the middle part scrolls; heading, messages and buttons stay in view. */
+dialog.framed[open] {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100vh - 32px);
+  overflow: hidden;
+}
+
+dialog.framed > *,
+.framed form > * {
+  flex: none;
+}
+
+dialog.framed > :is(.scroll, .split, #launch-form),
+.framed form > .scroll {
+  flex: 0 1 auto;
+  min-height: 0;
+}
+
+#launch-form,
+#agent-form {
+  display: flex;
+  flex-direction: column;
+}
+
+.scroll {
+  margin-inline: -6px;
+  padding-inline: 6px; /* room for focus rings */
+  overflow-y: auto;
+}
+
 dialog label {
   display: flex;
   flex-direction: column;
@@ -909,8 +940,11 @@ dialog .buttons {
 dialog .problem {
   min-height: 18px;
   margin: 0 0 6px;
+  max-height: 40vh;
+  overflow-y: auto;
   color: var(--busy);
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 dialog table {
@@ -949,6 +983,11 @@ dialog td:first-child {
   flex-direction: column;
   gap: 8px;
   width: 200px;
+  min-height: 0;
+}
+
+#agent-add {
+  flex: none;
 }
 
 #agent-list {

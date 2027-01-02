@@ -26,6 +26,9 @@ class FakeElement {
     this.listeners[name]?.({ preventDefault() {} });
   }
   append() {}
+  querySelectorAll() {
+    return [];
+  }
   replaceChildren(...children: unknown[]) {
     this.children = children;
   }

@@ -1,6 +1,6 @@
 import { CUSTOM_AGENT_TEMPLATE, MAX_SETTLE_MS, MIN_SETTLE_MS, type AgentSpec } from '../common/model';
 import { agentOf, backend, confirmed, noteText, refreshAgents, state, t } from './app';
-import { byId, make } from './dom';
+import { byId, make, showTop } from './dom';
 
 /** Hooks report the state exactly; only the other detectors use the pattern and the timeout. */
 const guesses = (spec: AgentSpec) => spec.detector !== 'hooks';
@@ -43,8 +43,10 @@ export class AgentsDialog {
 
   async open(selectId?: string) {
     await refreshAgents();
-    if (!this.dialog.open) this.dialog.showModal();
+    const opening = !this.dialog.open;
+    if (opening) this.dialog.showModal();
     this.edit(agentOf(selectId ?? this.draft?.id ?? '') ?? state.agents[0]);
+    if (opening) showTop(this.dialog);
   }
 
   /** The language changed while the dialog is showing. */

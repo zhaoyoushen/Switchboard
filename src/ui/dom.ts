@@ -25,6 +25,13 @@ export function make<K extends keyof HTMLElementTagNameMap>(tag: K, props: Props
   return node;
 }
 
+/** Show a dialog from its top: giving the focus to something further down may have scrolled it. */
+export function showTop(dialog: HTMLDialogElement, focus?: HTMLElement) {
+  if (!dialog.open) dialog.showModal();
+  focus?.focus();
+  for (const part of dialog.querySelectorAll('.scroll')) part.scrollTop = 0;
+}
+
 export function option(value: string, label: string): HTMLOptionElement {
   const node = document.createElement('option');
   node.value = value;

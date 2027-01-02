@@ -2,7 +2,7 @@ import { LOCALES, type Locale, type TextKey } from '../common/locale';
 import { VIEW_MODES, type ViewMode } from '../common/model';
 import { locale, savePrefs, state, t } from './app';
 import type { Board, PhaseFilter } from './board';
-import { byId, clamp, fillSelect, option } from './dom';
+import { byId, clamp, fillSelect, option, showTop } from './dom';
 
 /** Ready-made grids: columns, rows and what kind of screen they suit. */
 const PRESETS: readonly (readonly [cols: number, rows: number, note?: TextKey])[] = [
@@ -71,7 +71,7 @@ export class Toolbar {
     };
 
     const settings = byId<HTMLDialogElement>('settings-dlg');
-    byId('open-settings').addEventListener('click', () => settings.showModal());
+    byId('open-settings').addEventListener('click', () => showTop(settings));
 
     // Switches
     const raise = byId<HTMLInputElement>('raise-blocked');
