@@ -21,8 +21,9 @@ export class Notices {
     this.draw(await backend.call('notice.all'));
   }
 
-  /** F6 was pressed. Is there anywhere to go? */
-  toggleFocus(): boolean {
+  /** A key was pressed. Was it F6, with anywhere to go? Otherwise it is for the terminal, like F6 with Shift or Ctrl. */
+  toggleFocus({ key, altKey, ctrlKey, metaKey, shiftKey }: KeyboardEvent): boolean {
+    if (key !== 'F6' || altKey || ctrlKey || metaKey || shiftKey) return false;
     if (this.root.hidden || document.querySelector('dialog[open]')) return false;
     const { activeElement } = document;
     if (this.root.contains(activeElement)) this.leave();

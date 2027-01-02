@@ -113,6 +113,7 @@ export const en: Wording = {
     drag: 'Reorder the sessions',
     lampKey: 'Click the status dot',
     lamp: 'Mark as idle (🟢) by hand',
+    notices: 'While there are notices to confirm: switch between the terminal and the notices (otherwise the terminal gets the key)',
     devtools: 'Developer tools',
     legend: 'Status: 🟢 done/idle　🔴 running　🟡 needs your answer or approval　⚫ exited',
     ok: 'Got it',

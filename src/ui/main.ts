@@ -64,7 +64,7 @@ async function start() {
   window.addEventListener(
     'keydown',
     (event) => {
-      if (event.key === 'F6' && notices.toggleFocus()) {
+      if (notices.toggleFocus(event)) {
         event.preventDefault();
         event.stopPropagation();
         return;

@@ -49,6 +49,7 @@
 | `Alt+Y` | 跳到下一个 🟡 等待中的会话 |
 | `Alt+M` | 最大化 / 还原当前会话 |
 | `Alt+L` | 切换布局 |
+| `F6` | 看板下方有未确认的提示时，在终端和提示之间切换；没有提示时照常传给终端里的程序 |
 | `Shift+滚轮` 或在标题栏上滚动 | 滚动整个看板（在终端里滚动则是翻终端的历史） |
 | `Ctrl+C` / `Ctrl+V` | 有选中文字时复制 / 粘贴 |
 | `Shift+Enter` | 换行（不发送） |
@@ -155,6 +156,7 @@ Each session is a card with a real embedded terminal (node-pty + xterm.js, on Co
 | `Alt+Y` | Jump to the next 🟡 session |
 | `Alt+M` | Maximize / restore |
 | `Alt+L` | Switch layout |
+| `F6` | While there are notices to confirm below the board: switch between the terminal and the notices; otherwise the program in the terminal gets it |
 | `Shift+wheel`, or the wheel over a card header | Scroll the board (the wheel inside a terminal scrolls its history) |
 | `Ctrl+C` / `Ctrl+V` | Copy when text is selected / paste |
 | `Shift+Enter` | New line without sending |
