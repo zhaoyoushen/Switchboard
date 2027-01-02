@@ -62,3 +62,56 @@ for (const [what, trouble, zh, en] of cases) {
     });
   }
 }
+
+// Every mix of what can have happened to the state file and to earlier copies, with each way of saving.
+const mixes: Omit<StateTrouble, 'saving'>[] = [];
+const recoveredMixes = [[], [restored], [restored, waiting]];
+for (const why of ['none', 'missing', 'unusable', 'unreadable'] as const)
+  for (const recovered of recoveredMixes)
+    for (const from of why === 'none' ? [null] : [null, source, ...recovered.slice(0, 1)])
+      for (const unread of [[], [`${file}.bak-waiting-20`], [source]])
+        for (const unusable of [[], [broken], [broken, `${file}.bak-unusable-21`], [source]])
+          for (const kept of why === 'unusable' ? [keptAs, null] : [null]) mixes.push({ file, why, keptAs: kept, source: from, unread, unusable, recovered });
+
+const wording = {
+  zh: {
+    mayDelete: '确认会话都在之后可以删除：',
+    notYet: { failing: '先不要删除这份备份，腾出空间并保存成功后再删：', off: '先不要删除这份备份，排除问题、重新启动并保存成功后再删：' },
+    permission: /可以(放心)?删/,
+    once: /不会再次提示/,
+  },
+  en: {
+    mayDelete: 'The copy is still here; you can delete it once you have checked your sessions:',
+    notYet: {
+      failing: 'Do not delete this copy yet. Free up disk space first, and delete it only after saving has worked:',
+      off: 'Do not delete this copy yet. Fix the problem and restart Switchboard first, and delete it only after saving has worked:',
+    },
+    permission: /(can|may) (now |safely )?delete/i,
+    once: /not be told again/,
+  },
+};
+
+for (const locale of ['zh', 'en'] as const) {
+  for (const saving of ['on', 'failing', 'off'] as const) {
+    test(`a copy may be deleted only once its sessions are saved: ${saving}, ${locale}`, () => {
+      const { mayDelete, notYet, permission, once } = wording[locale];
+      const shell = new Shell({ locale: () => locale, say: (key, vars) => translate(locale, key, vars), alertsOn: () => false, sessions: () => [] });
+      for (const mix of mixes) {
+        shell.tellStateTrouble({ ...mix, saving });
+        const { message, detail } = boxes.at(-1)[0];
+        const text = `${message}\n${detail}`;
+        const back = mix.recovered.some((copy) => copy !== mix.source);
+        const what = JSON.stringify({ ...mix, saving });
+        assert.equal(text.includes(mayDelete), back && saving === 'on', what);
+        if (saving !== 'on') {
+          assert.doesNotMatch(text, permission, what);
+          assert.equal(text.includes(notYet[saving]), back, what);
+        }
+        // otherwise it may be told of again at the next start
+        assert.equal(once.test(text), saving === 'on' && mix.why !== 'unreadable' && mix.unusable.length > 0 && !mix.unusable.includes(source), what);
+        assert.doesNotMatch(text, /[{}]/, what);
+      }
+      shell.dispose();
+    });
+  }
+}
